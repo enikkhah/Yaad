@@ -447,6 +447,12 @@ function updateRuntimeSpeedAndMedianEma(
     }
   }
 
+  const hasValidGpsSpd =
+    typeof gpsSpeedMps === 'number' &&
+    Number.isFinite(gpsSpeedMps) &&
+    gpsSpeedMps >= 0 &&
+    safeAcc <= 55;
+
   let rawClosingRate = Number.NaN;
   if (
     Number.isFinite(st.lastClosingDistMeters) &&
@@ -459,11 +465,20 @@ function updateRuntimeSpeedAndMedianEma(
     const rate = (st.lastClosingDistMeters - rawDistance) / dtCloseSec;
     if (rate >= -60 && rate <= 60) {
       rawClosingRate = rate;
-      st.inwardRateHistory.push(rate);
+      const cappedIn =
+        hasValidGpsSpd && rate > 0
+          ? Math.min(rate, Math.max(gpsSpeedMps * 1.25 + 0.4, 1.15))
+          : rate;
+      st.inwardRateHistory.push(cappedIn);
       if (st.inwardRateHistory.length > 3) {
         st.inwardRateHistory.shift();
       }
-      st.outwardRateHistory.push(-rate);
+      const rawOutRate = -rate;
+      const cappedOut =
+        hasValidGpsSpd && rawOutRate > 0
+          ? Math.min(rawOutRate, Math.max(gpsSpeedMps * 1.25 + 0.4, 1.15))
+          : rawOutRate;
+      st.outwardRateHistory.push(cappedOut);
       if (st.outwardRateHistory.length > 3) {
         st.outwardRateHistory.shift();
       }
@@ -507,13 +522,12 @@ function updateRuntimeSpeedAndMedianEma(
   st.effectiveSpeedMps = effSpeed;
 
   let inwardClosingSpeedMps = 0;
-  if (st.inwardRateHistory.length > 0) {
+  if (st.inwardRateHistory.length >= 2) {
     const sortedRates = [...st.inwardRateHistory].sort((a, b) => a - b);
     inwardClosingSpeedMps = Math.max(0, sortedRates[Math.floor(sortedRates.length / 2)]);
   }
   if (
-    typeof gpsSpeedMps === 'number' &&
-    Number.isFinite(gpsSpeedMps) &&
+    hasValidGpsSpd &&
     gpsSpeedMps >= 1.2 &&
     Number.isFinite(rawClosingRate) &&
     rawClosingRate > 0.4 &&
@@ -526,13 +540,12 @@ function updateRuntimeSpeedAndMedianEma(
   }
 
   let outwardMovingSpeedMps = 0;
-  if (st.outwardRateHistory.length > 0) {
+  if (st.outwardRateHistory.length >= 2) {
     const sortedOut = [...st.outwardRateHistory].sort((a, b) => a - b);
     outwardMovingSpeedMps = Math.max(0, sortedOut[Math.floor(sortedOut.length / 2)]);
   }
   if (
-    typeof gpsSpeedMps === 'number' &&
-    Number.isFinite(gpsSpeedMps) &&
+    hasValidGpsSpd &&
     gpsSpeedMps >= 1.2 &&
     Number.isFinite(rawClosingRate) &&
     rawClosingRate < -0.4 &&
@@ -1721,8 +1734,8 @@ function evaluateSingleItemScenario(params: {
     return null;
   }
 
-  // 2B. Outer 50% / 20s-TTC warning zone:
-  if (distance <= safeRadius && st.border5HzStartMs === 0) {
+  // 2B. Outer 50% / 20s-TTC warning zone (keep active across the 1s boundary-cross confirmation gap):
+  if ((distance <= safeRadius || st.bothDirectionLock === 'outward') && st.border5HzStartMs === 0) {
     st.wasInsideForExit = true;
     st.armedForExit = true;
     st.exitCycleCompleted = false;
