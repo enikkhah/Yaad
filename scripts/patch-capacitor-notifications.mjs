@@ -6173,6 +6173,7 @@ class YaadAlarmPopupActivity : Activity() {
     private var isPersian: Boolean = true
     private var isGeofencePopup: Boolean = false
     private var isSub10mArrival: Boolean = false
+    private var selectedGeofenceSnoozeMinutes: Int = 5
     private var geofenceItemId: String = ""
     private var reminderId: String = ""
     private var targetLatitude: Double = Double.NaN
@@ -7103,6 +7104,7 @@ class YaadAlarmPopupActivity : Activity() {
         isPersian = lang != "en"
         isGeofencePopup = extraObj?.optBoolean("geofence", false) == true
         isSub10mArrival = extraObj?.optBoolean("sub10m", false) == true
+        selectedGeofenceSnoozeMinutes = 5
         geofenceItemId = extraObj?.optString("geofenceItemId", "") ?: ""
         reminderId = extraObj?.optString("reminderId", "") ?: ""
         val initialDistance = extraObj?.optInt("distance", 0) ?: 0
@@ -7612,10 +7614,12 @@ class YaadAlarmPopupActivity : Activity() {
             }
             card.addView(statusTv)
 
-            // Prominent Pass-Through Snooze Button ("الان نه (Snooze)")
+            // Prominent Pass-Through Snooze Button ("الان نه (Snooze)") with +/- 5m step controls
+            var cardSnoozeMinutes = 5
             val snoozeRow = LinearLayout(this)
             snoozeRow.orientation = LinearLayout.HORIZONTAL
-            snoozeRow.gravity = Gravity.CENTER
+            snoozeRow.layoutDirection = View.LAYOUT_DIRECTION_LTR
+            snoozeRow.gravity = Gravity.CENTER_VERTICAL
             val snoozeRowLp = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
@@ -7623,15 +7627,45 @@ class YaadAlarmPopupActivity : Activity() {
             snoozeRowLp.topMargin = dp(8f)
             snoozeRow.layoutParams = snoozeRowLp
 
-            val passThroughSnoozeBtn = buildActionButton(
-                text = if (isPersian) "⏱ الان نه (۵ دقیقه)" else "⏱ Not Now (5m Snooze)",
+            lateinit var passThroughSnoozeBtn: TextView
+            lateinit var snoozeMinusBtn: TextView
+            lateinit var snoozePlusBtn: TextView
+
+            fun updateCardSnoozeUI() {
+                passThroughSnoozeBtn.text = formatGeofenceSnoozeLabel(cardSnoozeMinutes)
+                snoozeMinusBtn.isEnabled = cardSnoozeMinutes > 5
+                snoozeMinusBtn.alpha = if (cardSnoozeMinutes <= 5) 0.4f else 1f
+                snoozePlusBtn.isEnabled = cardSnoozeMinutes < 120
+                snoozePlusBtn.alpha = if (cardSnoozeMinutes >= 120) 0.4f else 1f
+            }
+
+            snoozeMinusBtn = buildActionButton(
+                text = "−",
+                bgColor = Color.parseColor("#451A03"),
+                borderColor = Color.parseColor("#F59E0B"),
+                textColor = Color.parseColor("#FEF3C7"),
+                strokeDp = 1.5f
+            ) {
+                if (cardSnoozeMinutes > 5) {
+                    cardSnoozeMinutes = (cardSnoozeMinutes - 5).coerceAtLeast(5)
+                    updateCardSnoozeUI()
+                }
+            }
+            snoozeMinusBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+            snoozeMinusBtn.setPadding(0, dp(9f), 0, dp(9f))
+            val minusCardLp = LinearLayout.LayoutParams(dp(40f), ViewGroup.LayoutParams.WRAP_CONTENT)
+            minusCardLp.setMargins(0, 0, dp(5f), 0)
+            snoozeMinusBtn.layoutParams = minusCardLp
+
+            passThroughSnoozeBtn = buildActionButton(
+                text = formatGeofenceSnoozeLabel(cardSnoozeMinutes),
                 bgColor = Color.parseColor("#78350F"),
                 borderColor = Color.parseColor("#F59E0B"),
                 textColor = Color.parseColor("#FEF3C7"),
                 strokeDp = 1.5f
             ) {
                 YaadGeofenceService.setGeofenceItemMinimizedState(this, itemId, false, notifyWebView = true)
-                YaadGeofenceService.snoozeGeofenceItemForPassingThrough(this, itemId, 5 * 60_000L, itemNotifId)
+                YaadGeofenceService.snoozeGeofenceItemForPassingThrough(this, itemId, cardSnoozeMinutes * 60_000L, itemNotifId)
                 if (itemsArr.length() <= 1) {
                     releaseScreenWakeLock()
                     finish()
@@ -7639,8 +7673,31 @@ class YaadAlarmPopupActivity : Activity() {
                 }
             }
             passThroughSnoozeBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-            passThroughSnoozeBtn.setPadding(dp(10f), dp(10f), dp(10f), dp(10f))
+            passThroughSnoozeBtn.setPadding(dp(8f), dp(10f), dp(8f), dp(10f))
+            passThroughSnoozeBtn.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+
+            snoozePlusBtn = buildActionButton(
+                text = "+",
+                bgColor = Color.parseColor("#451A03"),
+                borderColor = Color.parseColor("#F59E0B"),
+                textColor = Color.parseColor("#FEF3C7"),
+                strokeDp = 1.5f
+            ) {
+                if (cardSnoozeMinutes < 120) {
+                    cardSnoozeMinutes = (cardSnoozeMinutes + 5).coerceAtMost(120)
+                    updateCardSnoozeUI()
+                }
+            }
+            snoozePlusBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+            snoozePlusBtn.setPadding(0, dp(9f), 0, dp(9f))
+            val plusCardLp = LinearLayout.LayoutParams(dp(40f), ViewGroup.LayoutParams.WRAP_CONTENT)
+            plusCardLp.setMargins(dp(5f), 0, 0, 0)
+            snoozePlusBtn.layoutParams = plusCardLp
+
+            updateCardSnoozeUI()
+            snoozeRow.addView(snoozeMinusBtn)
             snoozeRow.addView(passThroughSnoozeBtn)
+            snoozeRow.addView(snoozePlusBtn)
             card.addView(snoozeRow)
 
             // 3. 4 Concise Buttons (قطع صدا, توقف, مسیریابی, ویرایش)
@@ -7956,10 +8013,11 @@ class YaadAlarmPopupActivity : Activity() {
         centerArea.addView(distanceCard)
         content.addView(centerArea)
 
-        // 3. BOTTOM SECTION: Prominent "الان نه (Snooze)" Button + 4 Compact Buttons ("قطع صدا", "توقف", "مسیریابی", "ویرایش") in 2x2 grid
+        // 3. BOTTOM SECTION: Prominent "الان نه (Snooze)" Button (+/- 5m steps) + 4 Compact Buttons ("قطع صدا", "توقف", "مسیریابی", "ویرایش") in 2x2 grid
         val snoozeRow = LinearLayout(this)
         snoozeRow.orientation = LinearLayout.HORIZONTAL
-        snoozeRow.gravity = Gravity.CENTER
+        snoozeRow.layoutDirection = View.LAYOUT_DIRECTION_LTR
+        snoozeRow.gravity = Gravity.CENTER_VERTICAL
         val snoozeRowParams = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT
@@ -7969,19 +8027,71 @@ class YaadAlarmPopupActivity : Activity() {
 
         val btnMargin = dp(3f)
 
-        val passThroughSnoozeBtn = buildActionButton(
-            text = if (isPersian) "⏱ الان نه (۵ دقیقه)" else "⏱ Not Now (5m Snooze)",
+        lateinit var passThroughSnoozeBtn: TextView
+        lateinit var snoozeMinusBtn: TextView
+        lateinit var snoozePlusBtn: TextView
+
+        fun updateSingleSnoozeUI() {
+            passThroughSnoozeBtn.text = formatGeofenceSnoozeLabel(selectedGeofenceSnoozeMinutes)
+            snoozeMinusBtn.isEnabled = selectedGeofenceSnoozeMinutes > 5
+            snoozeMinusBtn.alpha = if (selectedGeofenceSnoozeMinutes <= 5) 0.4f else 1f
+            snoozePlusBtn.isEnabled = selectedGeofenceSnoozeMinutes < 120
+            snoozePlusBtn.alpha = if (selectedGeofenceSnoozeMinutes >= 120) 0.4f else 1f
+        }
+
+        snoozeMinusBtn = buildActionButton(
+            text = "−",
+            bgColor = Color.parseColor("#451A03"),
+            borderColor = Color.parseColor("#F59E0B"),
+            textColor = Color.parseColor("#FEF3C7"),
+            strokeDp = 1.6f
+        ) {
+            if (selectedGeofenceSnoozeMinutes > 5) {
+                selectedGeofenceSnoozeMinutes = (selectedGeofenceSnoozeMinutes - 5).coerceAtLeast(5)
+                updateSingleSnoozeUI()
+            }
+        }
+        snoozeMinusBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+        snoozeMinusBtn.setPadding(0, dp(9f), 0, dp(9f))
+        val singleMinusLp = LinearLayout.LayoutParams(dp(42f), ViewGroup.LayoutParams.WRAP_CONTENT)
+        singleMinusLp.setMargins(btnMargin, 0, dp(4f), 0)
+        snoozeMinusBtn.layoutParams = singleMinusLp
+
+        passThroughSnoozeBtn = buildActionButton(
+            text = formatGeofenceSnoozeLabel(selectedGeofenceSnoozeMinutes),
             bgColor = Color.parseColor("#78350F"),
             borderColor = Color.parseColor("#F59E0B"),
             textColor = Color.parseColor("#FEF3C7"),
             strokeDp = 1.6f
         ) {
-            performSnoozeGeofenceAction()
+            performSnoozeGeofenceAction(selectedGeofenceSnoozeMinutes)
         }
         passThroughSnoozeBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-        passThroughSnoozeBtn.setPadding(dp(10f), dp(10f), dp(10f), dp(10f))
-        (passThroughSnoozeBtn.layoutParams as LinearLayout.LayoutParams).setMargins(btnMargin, 0, btnMargin, 0)
+        passThroughSnoozeBtn.setPadding(dp(8f), dp(10f), dp(8f), dp(10f))
+        passThroughSnoozeBtn.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+
+        snoozePlusBtn = buildActionButton(
+            text = "+",
+            bgColor = Color.parseColor("#451A03"),
+            borderColor = Color.parseColor("#F59E0B"),
+            textColor = Color.parseColor("#FEF3C7"),
+            strokeDp = 1.6f
+        ) {
+            if (selectedGeofenceSnoozeMinutes < 120) {
+                selectedGeofenceSnoozeMinutes = (selectedGeofenceSnoozeMinutes + 5).coerceAtMost(120)
+                updateSingleSnoozeUI()
+            }
+        }
+        snoozePlusBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+        snoozePlusBtn.setPadding(0, dp(9f), 0, dp(9f))
+        val singlePlusLp = LinearLayout.LayoutParams(dp(42f), ViewGroup.LayoutParams.WRAP_CONTENT)
+        singlePlusLp.setMargins(dp(4f), 0, btnMargin, 0)
+        snoozePlusBtn.layoutParams = singlePlusLp
+
+        updateSingleSnoozeUI()
+        snoozeRow.addView(snoozeMinusBtn)
         snoozeRow.addView(passThroughSnoozeBtn)
+        snoozeRow.addView(snoozePlusBtn)
         content.addView(snoozeRow)
 
         val row1 = LinearLayout(this)
@@ -9165,7 +9275,17 @@ class YaadAlarmPopupActivity : Activity() {
         }
     }
 
-    private fun performSnoozeGeofenceAction() {
+    private fun formatGeofenceSnoozeLabel(minutes: Int): String {
+        val safeMins = minutes.coerceIn(5, 120)
+        return if (isPersian) {
+            "⏱ الان نه (\${toPersianDigits(safeMins.toString())} دقیقه)"
+        } else {
+            "⏱ Not Now (\${safeMins}m Snooze)"
+        }
+    }
+
+    private fun performSnoozeGeofenceAction(snoozeMinutes: Int = selectedGeofenceSnoozeMinutes) {
+        val safeDurationMs = snoozeMinutes.coerceIn(5, 120) * 60_000L
         isMinimizedToFloatingBubble = false
         isMinimizedBubbleState = false
         countDownTimer?.cancel()
@@ -9177,7 +9297,7 @@ class YaadAlarmPopupActivity : Activity() {
             YaadGeofenceService.snoozeGeofenceItemForPassingThrough(
                 this,
                 geofenceItemId,
-                5 * 60_000L,
+                safeDurationMs,
                 notificationId
             )
         } catch (e: Exception) {
@@ -14664,7 +14784,8 @@ class YaadGeofenceService : Service(), LocationListener {
 
             try {
                 val now = System.currentTimeMillis()
-                val resumeAt = now + durationMs.coerceAtLeast(60_000L)
+                val safeDurationMs = durationMs.coerceAtLeast(60_000L)
+                val resumeAt = now + safeDurationMs
                 val cleanId = targetId.removePrefix("loc_").removePrefix("rem_")
                 val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 val editor = prefs.edit()
@@ -14687,7 +14808,7 @@ class YaadGeofenceService : Service(), LocationListener {
 
                 if (notifyWebView) {
                     LocalNotificationsPlugin.evaluateJsInWebView(
-                        "window.dispatchEvent(new CustomEvent('yaad:snooze-geofence-item', { detail: { itemId: '\$targetId' } }));"
+                        "window.dispatchEvent(new CustomEvent('yaad:snooze-geofence-item', { detail: { itemId: '\$targetId', durationMs: \$safeDurationMs } }));"
                     )
                 }
             } catch (e: Exception) {

@@ -2407,11 +2407,15 @@ export default function App() {
       }
     };
     const handleNativeSnoozeGeofenceItem = (e: Event) => {
-      const customEv = e as CustomEvent<{ itemId?: string }>;
+      const customEv = e as CustomEvent<{ itemId?: string; durationMs?: number }>;
       const rawId = customEv.detail?.itemId;
       if (!rawId) return;
       const cleanId = rawId.replace(/^(loc_|rem_)/, '');
-      snoozeGeofenceAlertPassThrough(cleanId, undefined, false);
+      const durationMs =
+        typeof customEv.detail?.durationMs === 'number' && customEv.detail.durationMs >= 60_000
+          ? customEv.detail.durationMs
+          : undefined;
+      snoozeGeofenceAlertPassThrough(cleanId, durationMs, false);
       setActiveGeofenceAlerts((prevList) => {
         const remaining = prevList.filter((item) => {
           const itemClean = item.targetId.replace(/^(loc_|rem_)/, '');
@@ -6224,7 +6228,8 @@ export default function App() {
             setActiveGeofenceAlerts([]);
           }
         }}
-        onSnoozePassThrough={(alertData) => {
+        onSnoozePassThrough={(alertData, snoozeMinutes) => {
+          const mins = typeof snoozeMinutes === 'number' && snoozeMinutes >= 5 ? snoozeMinutes : 5;
           setActiveGeofenceAlerts((prevList) => {
             const remaining = prevList.filter((item) => item.targetId !== alertData.targetId);
             if (remaining.length === 0) {
@@ -6235,8 +6240,8 @@ export default function App() {
           });
           showSyncNotification(
             isEn
-              ? `Location reminder «${alertData.locationTitle}» paused for 5 minutes (Snooze)`
-              : `یادآور مکانی «${alertData.locationTitle}» برای ۵ دقیقه متوقف شد (الان نه)`
+              ? `Location reminder «${alertData.locationTitle}» paused for ${mins} minutes (Snooze)`
+              : `یادآور مکانی «${alertData.locationTitle}» برای ${toPersianDigits(mins)} دقیقه متوقف شد (الان نه)`
           );
         }}
         onAutoTurnOffVisual={(alertData) => {

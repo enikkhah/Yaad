@@ -47,7 +47,7 @@ interface GeofenceAlertModalProps {
   userPosition?: { latitude: number; longitude: number } | null;
   language?: 'fa' | 'en';
   onGotIt: (targetId?: string, locationTitle?: string) => void;
-  onSnoozePassThrough?: (alert: GeofenceAlertData) => void;
+  onSnoozePassThrough?: (alert: GeofenceAlertData, snoozeMinutes?: number) => void;
   onAutoTurnOffVisual?: (alert: GeofenceAlertData) => void;
   onEditRadius: (alert: GeofenceAlertData) => void;
   onStartDirections?: (alert: GeofenceAlertData) => void;
@@ -71,6 +71,7 @@ export const GeofenceAlertModal: React.FC<GeofenceAlertModalProps> = ({
     userPosition || null
   );
   const [mutedMap, setMutedMap] = useState<Record<string, boolean>>({});
+  const [snoozeMinutesMap, setSnoozeMinutesMap] = useState<Record<string, number>>({});
   const [isMinimized, setIsMinimized] = useState<boolean>(() => {
     const firstId = alerts?.[0]?.targetId || alert?.targetId;
     return getGeofenceMinimizedState(firstId);
@@ -220,10 +221,11 @@ export const GeofenceAlertModal: React.FC<GeofenceAlertModalProps> = ({
     };
   }, []);
 
-  // Clear per-item mute overrides when all active alerts close
+  // Clear per-item mute & snooze overrides when all active alerts close
   useEffect(() => {
     if (sortedAlerts.length === 0) {
       setMutedMap({});
+      setSnoozeMinutesMap({});
     }
   }, [sortedAlerts.length]);
 
@@ -265,9 +267,31 @@ export const GeofenceAlertModal: React.FC<GeofenceAlertModalProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeVisualPhaseKey, isTerminalVisualPhase]);
 
+  const getSnoozeMinutes = (targetId: string): number => {
+    const cleanId = targetId.replace(/^(loc_|rem_)/, '');
+    const val = snoozeMinutesMap[cleanId];
+    return typeof val === 'number' && val >= 5 ? val : 5;
+  };
+
+  const stepSnoozeMinutes = (targetId: string, delta: number) => {
+    const cleanId = targetId.replace(/^(loc_|rem_)/, '');
+    setSnoozeMinutesMap((prev) => {
+      const current = typeof prev[cleanId] === 'number' && prev[cleanId] >= 5 ? prev[cleanId] : 5;
+      const next = Math.min(120, Math.max(5, current + delta));
+      if (next === current) return prev;
+      return { ...prev, [cleanId]: next };
+    });
+  };
+
   const handleStopItemOperation = (item: GeofenceAlertData) => {
     const cleanId = item.targetId.replace(/^(loc_|rem_)/, '');
     setMutedMap((prev) => {
+      if (!(cleanId in prev)) return prev;
+      const next = { ...prev };
+      delete next[cleanId];
+      return next;
+    });
+    setSnoozeMinutesMap((prev) => {
       if (!(cleanId in prev)) return prev;
       const next = { ...prev };
       delete next[cleanId];
@@ -286,6 +310,7 @@ export const GeofenceAlertModal: React.FC<GeofenceAlertModalProps> = ({
 
   const handleCloseAllCompletely = () => {
     setMutedMap({});
+    setSnoozeMinutesMap({});
     setSubmarineSonarMuted(false);
     stopSubmarineSonarLoop();
     stopAlarmRinging();
@@ -324,6 +349,14 @@ export const GeofenceAlertModal: React.FC<GeofenceAlertModalProps> = ({
   };
 
   const handleSnoozePassThroughItem = (item: GeofenceAlertData) => {
+    const snoozeMinutes = getSnoozeMinutes(item.targetId);
+    const cleanId = item.targetId.replace(/^(loc_|rem_)/, '');
+    setSnoozeMinutesMap((prev) => {
+      if (!(cleanId in prev)) return prev;
+      const next = { ...prev };
+      delete next[cleanId];
+      return next;
+    });
     setGeofenceMinimizedState(item.targetId, false, true);
     if (sortedAlerts.length <= 1) {
       setSubmarineSonarMuted(false);
@@ -331,9 +364,9 @@ export const GeofenceAlertModal: React.FC<GeofenceAlertModalProps> = ({
       stopAlarmRinging();
       setIsMinimized(false);
     }
-    snoozeGeofenceAlertPassThrough(item.targetId);
+    snoozeGeofenceAlertPassThrough(item.targetId, snoozeMinutes * 60_000);
     if (onSnoozePassThrough) {
-      onSnoozePassThrough(item);
+      onSnoozePassThrough(item, snoozeMinutes);
     } else {
       onGotIt(item.targetId, item.locationTitle);
     }
@@ -650,15 +683,57 @@ export const GeofenceAlertModal: React.FC<GeofenceAlertModalProps> = ({
                 })()}
               </div>
 
-              {/* 3. BOTTOM SECTION: Prominent Snooze Button + 4 Buttons in Fixed 2x2 Grid */}
+              {/* 3. BOTTOM SECTION: Prominent Snooze Button (-/+ 5m steps) + 4 Buttons in Fixed 2x2 Grid */}
               <div className="w-full shrink-0">
-                <button
-                  type="button"
-                  onClick={() => handleSnoozePassThroughItem(primaryItem)}
-                  className="w-full mt-[6px] py-[10px] px-[10px] rounded-[14px] bg-[#78350F] hover:bg-[#92400E] border-[1.6px] border-[#F59E0B] text-[#FEF3C7] text-[13.5px] font-bold cursor-pointer active:scale-95 transition-transform flex items-center justify-center truncate"
-                >
-                  {isEn ? '⏱ Not Now (5m Snooze)' : '⏱ الان نه (۵ دقیقه)'}
-                </button>
+                {(() => {
+                  const mins = getSnoozeMinutes(primaryItem.targetId);
+                  return (
+                    <div className="w-full mt-[6px] flex items-stretch gap-[5px]" dir="ltr">
+                      <button
+                        type="button"
+                        disabled={mins <= 5}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          stepSnoozeMinutes(primaryItem.targetId, -5);
+                        }}
+                        aria-label={isEn ? 'Decrease snooze by 5 minutes' : 'کاهش ۵ دقیقه‌ای اسنوز'}
+                        className={`w-[42px] shrink-0 py-[10px] rounded-[14px] bg-[#451A03] border-[1.6px] border-[#F59E0B] text-[#FEF3C7] text-[17px] font-black leading-none flex items-center justify-center transition-transform ${
+                          mins <= 5
+                            ? 'opacity-40 cursor-not-allowed'
+                            : 'hover:bg-[#5E2505] cursor-pointer active:scale-95'
+                        }`}
+                      >
+                        −
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleSnoozePassThroughItem(primaryItem)}
+                        dir={isEn ? 'ltr' : 'rtl'}
+                        className="flex-1 min-w-0 py-[10px] px-[8px] rounded-[14px] bg-[#78350F] hover:bg-[#92400E] border-[1.6px] border-[#F59E0B] text-[#FEF3C7] text-[13.5px] font-bold cursor-pointer active:scale-95 transition-transform flex items-center justify-center truncate"
+                      >
+                        {isEn
+                          ? `⏱ Not Now (${mins}m Snooze)`
+                          : `⏱ الان نه (${toPersianDigits(mins)} دقیقه)`}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={mins >= 120}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          stepSnoozeMinutes(primaryItem.targetId, 5);
+                        }}
+                        aria-label={isEn ? 'Increase snooze by 5 minutes' : 'افزایش ۵ دقیقه‌ای اسنوز'}
+                        className={`w-[42px] shrink-0 py-[10px] rounded-[14px] bg-[#451A03] border-[1.6px] border-[#F59E0B] text-[#FEF3C7] text-[17px] font-black leading-none flex items-center justify-center transition-transform ${
+                          mins >= 120
+                            ? 'opacity-40 cursor-not-allowed'
+                            : 'hover:bg-[#5E2505] cursor-pointer active:scale-95'
+                        }`}
+                      >
+                        +
+                      </button>
+                    </div>
+                  );
+                })()}
 
                 <div className="w-full grid grid-cols-2 gap-[6px] mt-[5px]">
                   <button
@@ -798,14 +873,56 @@ export const GeofenceAlertModal: React.FC<GeofenceAlertModalProps> = ({
                         </p>
                       )}
 
-                      {/* Prominent Pass-Through Snooze Button */}
-                      <button
-                        type="button"
-                        onClick={() => handleSnoozePassThroughItem(item)}
-                        className="w-full mt-[8px] py-[10px] px-[10px] rounded-[14px] bg-[#78350F] hover:bg-[#92400E] border-[1.5px] border-[#F59E0B] text-[#FEF3C7] text-[13.5px] font-bold cursor-pointer active:scale-95 transition-transform flex items-center justify-center truncate"
-                      >
-                        {isEn ? '⏱ Not Now (5m Snooze)' : '⏱ الان نه (۵ دقیقه)'}
-                      </button>
+                      {/* Prominent Pass-Through Snooze Button (-/+ 5m steps) */}
+                      {(() => {
+                        const mins = getSnoozeMinutes(item.targetId);
+                        return (
+                          <div className="w-full mt-[8px] flex items-stretch gap-[5px]" dir="ltr">
+                            <button
+                              type="button"
+                              disabled={mins <= 5}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                stepSnoozeMinutes(item.targetId, -5);
+                              }}
+                              aria-label={isEn ? 'Decrease snooze by 5 minutes' : 'کاهش ۵ دقیقه‌ای اسنوز'}
+                              className={`w-[40px] shrink-0 py-[10px] rounded-[14px] bg-[#451A03] border-[1.5px] border-[#F59E0B] text-[#FEF3C7] text-[17px] font-black leading-none flex items-center justify-center transition-transform ${
+                                mins <= 5
+                                  ? 'opacity-40 cursor-not-allowed'
+                                  : 'hover:bg-[#5E2505] cursor-pointer active:scale-95'
+                              }`}
+                            >
+                              −
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleSnoozePassThroughItem(item)}
+                              dir={isEn ? 'ltr' : 'rtl'}
+                              className="flex-1 min-w-0 py-[10px] px-[8px] rounded-[14px] bg-[#78350F] hover:bg-[#92400E] border-[1.5px] border-[#F59E0B] text-[#FEF3C7] text-[13.5px] font-bold cursor-pointer active:scale-95 transition-transform flex items-center justify-center truncate"
+                            >
+                              {isEn
+                                ? `⏱ Not Now (${mins}m Snooze)`
+                                : `⏱ الان نه (${toPersianDigits(mins)} دقیقه)`}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={mins >= 120}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                stepSnoozeMinutes(item.targetId, 5);
+                              }}
+                              aria-label={isEn ? 'Increase snooze by 5 minutes' : 'افزایش ۵ دقیقه‌ای اسنوز'}
+                              className={`w-[40px] shrink-0 py-[10px] rounded-[14px] bg-[#451A03] border-[1.5px] border-[#F59E0B] text-[#FEF3C7] text-[17px] font-black leading-none flex items-center justify-center transition-transform ${
+                                mins >= 120
+                                  ? 'opacity-40 cursor-not-allowed'
+                                  : 'hover:bg-[#5E2505] cursor-pointer active:scale-95'
+                              }`}
+                            >
+                              +
+                            </button>
+                          </div>
+                        );
+                      })()}
 
                       {/* 3. 4 Concise Buttons (قطع صدا، توقف، مسیریابی، ویرایش) */}
                       <div className="grid grid-cols-4 gap-[5px] mt-[6px]">
