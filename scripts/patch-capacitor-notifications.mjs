@@ -6165,6 +6165,10 @@ class YaadAlarmPopupActivity : Activity() {
     private var progressTrackView: FrameLayout? = null
     private var timerTextView: TextView? = null
     private var distanceBadgeTextView: TextView? = null
+    private var geofenceSubtitleTextView: TextView? = null
+    private val multiCardDistanceTextViews = HashMap<String, TextView>()
+    private val multiCardSubtitleTextViews = HashMap<String, TextView>()
+    private var isCurrentlyMultiCardUi: Boolean = false
     private var livePolarRadarView: LivePolarRadarView? = null
     private var isPersian: Boolean = true
     private var isGeofencePopup: Boolean = false
@@ -7431,6 +7435,11 @@ class YaadAlarmPopupActivity : Activity() {
      */
     private fun buildMultiCardGeofenceUI(palette: ThemePalette, itemsArr: org.json.JSONArray) {
         stopPulseAnimators()
+        geofenceSubtitleTextView = null
+        livePolarRadarView = null
+        multiCardDistanceTextViews.clear()
+        multiCardSubtitleTextViews.clear()
+        isCurrentlyMultiCardUi = true
 
         val root = FrameLayout(this)
         root.layoutParams = ViewGroup.LayoutParams(
@@ -7562,6 +7571,9 @@ class YaadAlarmPopupActivity : Activity() {
             if (isTopPriority) {
                 distanceBadgeTextView = distTv
             }
+            if (itemId.isNotEmpty()) {
+                multiCardDistanceTextViews[itemId] = distTv
+            }
             headerRow.addView(distTv)
             card.addView(headerRow)
 
@@ -7580,20 +7592,25 @@ class YaadAlarmPopupActivity : Activity() {
             card.addView(radiusRowTv)
 
             // 2. Concise Status Phrase
-            if (itemBody.isNotEmpty()) {
-                val statusTv = TextView(this)
-                statusTv.text = itemBody.replace("\\n", " ").trim()
-                statusTv.setTextColor(Color.parseColor("#D1FAE5"))
-                statusTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                statusTv.setTypeface(Typeface.DEFAULT_BOLD)
-                val statusLp = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT
-                )
-                statusLp.topMargin = dp(4f)
-                statusTv.layoutParams = statusLp
-                card.addView(statusTv)
+            val cleanCardBody = itemBody.replace("\\n", " ").trim()
+            val statusTv = TextView(this)
+            statusTv.text = cleanCardBody
+            statusTv.setTextColor(Color.parseColor("#D1FAE5"))
+            statusTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            statusTv.setTypeface(Typeface.DEFAULT_BOLD)
+            statusTv.maxLines = 1
+            statusTv.ellipsize = TextUtils.TruncateAt.END
+            statusTv.visibility = if (cleanCardBody.isNotEmpty()) View.VISIBLE else View.GONE
+            val statusLp = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+            statusLp.topMargin = dp(4f)
+            statusTv.layoutParams = statusLp
+            if (itemId.isNotEmpty()) {
+                multiCardSubtitleTextViews[itemId] = statusTv
             }
+            card.addView(statusTv)
 
             // Prominent Pass-Through Snooze Button ("الان نه (Snooze)")
             val snoozeRow = LinearLayout(this)
@@ -7744,6 +7761,10 @@ class YaadAlarmPopupActivity : Activity() {
         radiusMeters: Int
     ) {
         stopPulseAnimators()
+        geofenceSubtitleTextView = null
+        multiCardDistanceTextViews.clear()
+        multiCardSubtitleTextViews.clear()
+        isCurrentlyMultiCardUi = false
 
         val root = FrameLayout(this)
         root.layoutParams = ViewGroup.LayoutParams(
@@ -7824,23 +7845,23 @@ class YaadAlarmPopupActivity : Activity() {
         topTitleBox.addView(titleTv)
 
         val cleanBody = bodyStr.substringAfter("\\n").trim().ifEmpty { bodyStr.trim() }
-        if (cleanBody.isNotEmpty()) {
-            val bodyTv = TextView(this)
-            bodyTv.text = cleanBody
-            bodyTv.gravity = Gravity.CENTER
-            bodyTv.setTextColor(Color.parseColor("#FDE047"))
-            bodyTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-            bodyTv.setTypeface(Typeface.DEFAULT_BOLD)
-            bodyTv.maxLines = 1
-            bodyTv.ellipsize = TextUtils.TruncateAt.END
-            val bodyParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            )
-            bodyParams.topMargin = dp(3f)
-            bodyTv.layoutParams = bodyParams
-            topTitleBox.addView(bodyTv)
-        }
+        val bodyTv = TextView(this)
+        bodyTv.text = cleanBody
+        bodyTv.gravity = Gravity.CENTER
+        bodyTv.setTextColor(Color.parseColor("#FDE047"))
+        bodyTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+        bodyTv.setTypeface(Typeface.DEFAULT_BOLD)
+        bodyTv.maxLines = 1
+        bodyTv.ellipsize = TextUtils.TruncateAt.END
+        bodyTv.visibility = if (cleanBody.isNotEmpty()) View.VISIBLE else View.GONE
+        val bodyParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        bodyParams.topMargin = dp(3f)
+        bodyTv.layoutParams = bodyParams
+        geofenceSubtitleTextView = bodyTv
+        topTitleBox.addView(bodyTv)
         content.addView(topTitleBox)
 
         // 2. CENTER SECTION: Expanded Live Polar Trajectory Radar Graph (20px/dp from screen edges) + Compact Distance Box
@@ -10441,16 +10462,21 @@ class YaadAlarmPopupActivity : Activity() {
             sub10m: Boolean,
             bearingDeg: Float = 300f,
             sonarMode: String = "enter",
-            visualOnly: Boolean = false
+            visualOnly: Boolean = false,
+            multiCardsJson: String = "",
+            subtitleText: String = ""
         ) {
             overlayDistanceMeters = distanceMeters
             if (overlayBubbleRootView != null && overlayIsGeofence) {
                 callMonitorHandler.post {
                     try {
+                        val bCount = if (multiCardsJson.isNotEmpty()) {
+                            try { org.json.JSONArray(multiCardsJson).length().coerceAtLeast(1) } catch (e: Exception) { 1 }
+                        } else 1
                         overlayBubbleDistanceTv?.text = formatOverlayLabelStatic(
                             isGeo = true,
                             distMeters = distanceMeters,
-                            bundledCount = 1,
+                            bundledCount = bCount,
                             persian = overlayIsPersian
                         )
                     } catch (e: Exception) {
@@ -10466,10 +10492,77 @@ class YaadAlarmPopupActivity : Activity() {
                             distanceMeters,
                             sub10m || act.isSub10mArrival
                         )
+                        if (multiCardsJson.isNotEmpty()) {
+                            val arr = try {
+                                org.json.JSONArray(multiCardsJson)
+                            } catch (e: Exception) {
+                                null
+                            }
+                            if (arr != null && arr.length() >= 2) {
+                                val incomingIds = HashSet<String>()
+                                for (idx in 0 until arr.length()) {
+                                    val cid = arr.optJSONObject(idx)?.optString("id", "") ?: ""
+                                    if (cid.isNotEmpty()) incomingIds.add(cid)
+                                }
+                                if (!act.isCurrentlyMultiCardUi || act.multiCardDistanceTextViews.keys != incomingIds) {
+                                    val effTheme = if (sub10m || act.isSub10mArrival) "geofence-sub10m" else "geofence-radar"
+                                    act.buildMultiCardGeofenceUI(act.resolvePalette(effTheme), arr)
+                                } else {
+                                    for (idx in 0 until arr.length()) {
+                                        val cObj = arr.optJSONObject(idx) ?: continue
+                                        val cid = cObj.optString("id", "")
+                                        val cDist = cObj.optInt("distance", distanceMeters)
+                                        val cSub = cObj.optString("subtitle", cObj.optString("body", ""))
+                                            .replace("\\n", " ")
+                                            .trim()
+                                        val cSub10m = cObj.optBoolean("sub10m", false)
+                                        act.multiCardDistanceTextViews[cid]?.text = act.formatStyledDistanceLabel(cDist, cSub10m)
+                                        act.multiCardSubtitleTextViews[cid]?.let { subTv ->
+                                            if (cSub.isNotEmpty()) {
+                                                subTv.text = cSub
+                                                subTv.visibility = View.VISIBLE
+                                            } else {
+                                                subTv.visibility = View.GONE
+                                            }
+                                        }
+                                    }
+                                }
+                                act.floatingBubbleDistanceTv?.text = formattedDist
+                                return@runOnUiThread
+                            }
+                        }
+
+                        if (act.isCurrentlyMultiCardUi) {
+                            val effTheme = if (sub10m || act.isSub10mArrival) "geofence-sub10m" else "geofence-radar"
+                            val singleTitle = act.cleanLocationTitle.ifEmpty {
+                                act.requestJson?.optString("title", "") ?: ""
+                            }
+                            val singleBody = subtitleText.ifEmpty {
+                                act.requestJson?.optString("body", "") ?: ""
+                            }
+                            act.buildFullScreenGeofenceUI(
+                                act.resolvePalette(effTheme),
+                                singleTitle,
+                                singleBody,
+                                distanceMeters,
+                                radiusMeters
+                            )
+                            return@runOnUiThread
+                        }
+
                         act.distanceBadgeTextView?.text = act.formatStyledDistanceLabel(
                             distanceMeters,
                             sub10m || act.isSub10mArrival
                         )
+                        if (subtitleText.isNotEmpty()) {
+                            val cleanSub = subtitleText.substringAfter("\\n").trim().ifEmpty { subtitleText.trim() }
+                            act.geofenceSubtitleTextView?.let { subTv ->
+                                if (cleanSub.isNotEmpty()) {
+                                    subTv.text = cleanSub
+                                    subTv.visibility = View.VISIBLE
+                                }
+                            }
+                        }
                         act.floatingBubbleDistanceTv?.text = formattedDist
                         act.livePolarRadarView?.updateLiveState(
                             distanceMeters,
@@ -11510,10 +11603,10 @@ class YaadGeofenceService : Service(), LocationListener {
                 loc.latitude,
                 loc.longitude
             )
-            if (ageMs < 20_000L && lastAcceptedAccuracy <= 30f && acc > 50f && jumpMeters < (acc + lastAcceptedAccuracy + 25f).toInt()) {
+            if (ageMs < 10_000L && lastAcceptedAccuracy <= 25f && acc > 55f && jumpMeters < (acc + lastAcceptedAccuracy + 25f).toInt()) {
                 return false
             }
-            if (ageMs < 12_000L && lastAcceptedAccuracy <= 30f && acc > 65f && jumpMeters > 35) {
+            if (ageMs < 8_000L && lastAcceptedAccuracy <= 25f && acc > 75f && jumpMeters > 45) {
                 return false
             }
         }
@@ -11938,7 +12031,9 @@ class YaadGeofenceService : Service(), LocationListener {
                         editor.putBoolean(sonarDoneKey, false)
                         editor.putBoolean(completedCycleKey, false)
                         editor.putBoolean(uiDoneKey, false)
-                        wokenAlertPhaseSet.remove("\${id}_enter")
+                        if (prevEnterPhase != "PRE_ACTIVE") {
+                            wokenAlertPhaseSet.remove("\${id}_enter")
+                        }
                         prefsModified = true
                     }
                 } else if (emittedEvent == "EXIT_CROSS" && matchExit) {
@@ -11960,14 +12055,16 @@ class YaadGeofenceService : Service(), LocationListener {
                         editor.putBoolean(sonarDoneKey, false)
                         editor.putBoolean(completedCycleKey, false)
                         editor.putBoolean(uiDoneKey, false)
-                        wokenAlertPhaseSet.remove("\${id}_enter")
+                        if (prevEnterPhase != "PRE_ACTIVE") {
+                            wokenAlertPhaseSet.remove("\${id}_enter")
+                        }
                         prefsModified = true
                     }
                 }
 
                 // Clear uiDone & cycle flags when returning cleanly to NONE for the active direction(s)
                 val directionIdle = (!matchExit || state.exitPhase == "NONE") && (!matchEnter || state.enterPhase == "NONE")
-                if (directionIdle && (prefs.getBoolean(uiDoneKey, false) || prefs.getLong(fiveHzKey, 0L) > 0L || prefs.getLong(bannerStartKey, 0L) > 0L)) {
+                if (directionIdle && (prefs.getBoolean(uiDoneKey, false) || prefs.getBoolean(completedCycleKey, false) || prefs.getBoolean(sonarDoneKey, false) || prefs.getLong(fiveHzKey, 0L) > 0L || prefs.getLong(bannerStartKey, 0L) > 0L)) {
                     editor.putBoolean(uiDoneKey, false)
                     editor.putBoolean(completedCycleKey, false)
                     editor.putBoolean(sonarDoneKey, false)
@@ -12173,7 +12270,7 @@ class YaadGeofenceService : Service(), LocationListener {
                 } else if (matchEnter && (state.enterPhase == "ACTIVE" || state.enterPhase == "PRE_ACTIVE") && !sonarDone) {
                     val isPreEnter = state.enterPhase == "PRE_ACTIVE"
                     val statusMsg = if (isPreEnter) {
-                        if (isEn) "Approaching «\$title» (~1 min away)" else "نزدیک شدن به «\$title» (حدود ۱ دقیقه تا مرز)"
+                        if (isEn) "Approaching «\$title» (~20s to border)" else "نزدیک شدن به «\$title» (حدود ۲۰ ثانیه تا مرز)"
                     } else {
                         if (isEn) "Entered «\$title»" else "ورود به حصار مکانی «\$title»"
                     }
@@ -12253,6 +12350,7 @@ class YaadGeofenceService : Service(), LocationListener {
                     put("radius", cand.radius)
                     put("latitude", cand.targetLat)
                     put("longitude", cand.targetLon)
+                    put("sub10m", cand.is5Hz && cand.sonarMode == "enter")
                     put("visualOnlyBanner", cand.visualOnlyBanner)
                     put("visualBannerText", cand.visualBannerText)
                 }
@@ -12323,20 +12421,16 @@ class YaadGeofenceService : Service(), LocationListener {
             }
 
             if (topSonarCandidate != null && !geofenceAudioMuted) {
-                val sonarBearing = computeBearingDeg(
-                    topSonarCandidate.targetLat,
-                    topSonarCandidate.targetLon,
-                    location.latitude,
-                    location.longitude
-                )
                 updateLiveSonarDistance(topSonarCandidate.distance, topSonarCandidate.radius, topSonarCandidate.sonarMode)
                 YaadAlarmPopupActivity.updateLiveGeofenceDistance(
-                    topSonarCandidate.distance,
-                    topSonarCandidate.radius,
-                    topSonarCandidate.is5Hz,
-                    sonarBearing,
-                    topSonarCandidate.sonarMode,
-                    topSonarCandidate.visualOnlyBanner
+                    topOverall.distance,
+                    topOverall.radius,
+                    topOverall.is5Hz,
+                    topBearingDeg,
+                    topOverall.sonarMode,
+                    topOverall.visualOnlyBanner,
+                    multiCardsJson = multiCardsStr,
+                    subtitleText = topOverall.statusPhrase
                 )
                 if (!sonarLoopActive) {
                     val notifId = geofenceNotifId(topSonarCandidate.id)
@@ -12363,7 +12457,9 @@ class YaadGeofenceService : Service(), LocationListener {
                     topOverall.is5Hz,
                     topBearingDeg,
                     topOverall.sonarMode,
-                    topOverall.visualOnlyBanner
+                    topOverall.visualOnlyBanner,
+                    multiCardsJson = multiCardsStr,
+                    subtitleText = topOverall.statusPhrase
                 )
             }
         } catch (e: Exception) {
@@ -12982,6 +13078,7 @@ class YaadGeofenceService : Service(), LocationListener {
                     put("radius", cand.radius)
                     put("latitude", cand.targetLat)
                     put("longitude", cand.targetLon)
+                    put("sub10m", cand.is5Hz && cand.sonarMode == "enter")
                     put("visualOnlyBanner", cand.visualOnlyBanner)
                     put("visualBannerText", cand.visualBannerText)
                 }
@@ -13072,20 +13169,16 @@ class YaadGeofenceService : Service(), LocationListener {
             }
 
             if (topSonarCandidate != null && !geofenceAudioMuted) {
-                val sonarBearing = computeBearingDeg(
-                    topSonarCandidate.targetLat,
-                    topSonarCandidate.targetLon,
-                    location.latitude,
-                    location.longitude
-                )
                 updateLiveSonarDistance(topSonarCandidate.distance, topSonarCandidate.radius, topSonarCandidate.sonarMode)
                 YaadAlarmPopupActivity.updateLiveGeofenceDistance(
-                    topSonarCandidate.distance,
-                    topSonarCandidate.radius,
-                    topSonarCandidate.is5Hz,
-                    sonarBearing,
-                    topSonarCandidate.sonarMode,
-                    topSonarCandidate.visualOnlyBanner
+                    topOverall.distance,
+                    topOverall.radius,
+                    topOverall.is5Hz,
+                    topBearingDeg,
+                    topOverall.sonarMode,
+                    topOverall.visualOnlyBanner,
+                    multiCardsJson = multiCardsStr,
+                    subtitleText = topOverall.statusPhrase
                 )
                 if (!sonarLoopActive) {
                     val notifId = geofenceNotifId(topSonarCandidate.id)
@@ -13112,7 +13205,9 @@ class YaadGeofenceService : Service(), LocationListener {
                     topOverall.is5Hz,
                     topBearingDeg,
                     topOverall.sonarMode,
-                    topOverall.visualOnlyBanner
+                    topOverall.visualOnlyBanner,
+                    multiCardsJson = multiCardsStr,
+                    subtitleText = topOverall.statusPhrase
                 )
             }
         } catch (e: Exception) {
@@ -13911,8 +14006,11 @@ class YaadGeofenceService : Service(), LocationListener {
         private const val C_FLOOR = 40.0
         private const val C_CAP = 0.35
         private const val EXIT_WARN_FRAC = 0.50
-        private const val PRE_ENTER_MAX_LOOKAHEAD_M = 1500.0
-        private const val PRE_ENTER_TTC_SECONDS = 60.0
+        private const val EXIT_TTC_SECONDS = 20.0
+        private const val EXIT_MAX_LOOKAHEAD_M = 500.0
+        private const val EXIT_MIN_OUTWARD_MPS = 1.2
+        private const val PRE_ENTER_MAX_LOOKAHEAD_M = 500.0
+        private const val PRE_ENTER_TTC_SECONDS = 20.0
         private const val PRE_ENTER_MIN_CLOSING_MPS = 1.2
         private const val MIN_DWELL_S = 8.0
         private const val BACK_MIN = 20.0
@@ -13974,6 +14072,9 @@ class YaadGeofenceService : Service(), LocationListener {
             var tbT0: Double = 0.0,
             val spdHist: MutableList<Double> = ArrayList(),
             val inwardRateHist: MutableList<Double> = ArrayList(),
+            val outwardRateHist: MutableList<Double> = ArrayList(),
+            var latchedPreEnterRadiusM: Double = 0.0,
+            var latchedExitWarnDistM: Double = 0.0,
             var lastCloseD: Double = Double.NaN,
             var lastCloseT: Double = Double.NaN,
             var lastCloseAcc: Double = Double.NaN,
@@ -14118,6 +14219,15 @@ class YaadGeofenceService : Service(), LocationListener {
                         if (v.isFinite()) st.inwardRateHist.add(v)
                     }
                 }
+                val outwardArr = obj.optJSONArray("outward_rate_hist")
+                if (outwardArr != null) {
+                    for (idx in 0 until outwardArr.length()) {
+                        val v = outwardArr.optDouble(idx, Double.NaN)
+                        if (v.isFinite()) st.outwardRateHist.add(v)
+                    }
+                }
+                st.latchedPreEnterRadiusM = obj.optDouble("latched_pre_enter_r", 0.0)
+                st.latchedExitWarnDistM = obj.optDouble("latched_exit_warn_d", 0.0)
                 st.lastCloseD = if (obj.isNull("last_close_d")) Double.NaN else obj.optDouble("last_close_d", Double.NaN)
                 st.lastCloseT = if (obj.isNull("last_close_t")) Double.NaN else obj.optDouble("last_close_t", Double.NaN)
                 st.lastCloseAcc = if (obj.isNull("last_close_acc")) Double.NaN else obj.optDouble("last_close_acc", Double.NaN)
@@ -14186,6 +14296,13 @@ class YaadGeofenceService : Service(), LocationListener {
                     if (v.isFinite()) inwardArr.put(v)
                 }
                 obj.put("inward_rate_hist", inwardArr)
+                val outwardArr = JSONArray()
+                for (v in st.outwardRateHist) {
+                    if (v.isFinite()) outwardArr.put(v)
+                }
+                obj.put("outward_rate_hist", outwardArr)
+                putOptFiniteDouble(obj, "latched_pre_enter_r", st.latchedPreEnterRadiusM)
+                putOptFiniteDouble(obj, "latched_exit_warn_d", st.latchedExitWarnDistM)
                 putOptFiniteDouble(obj, "last_close_d", st.lastCloseD)
                 putOptFiniteDouble(obj, "last_close_t", st.lastCloseT)
                 putOptFiniteDouble(obj, "last_close_acc", st.lastCloseAcc)
@@ -14229,17 +14346,17 @@ class YaadGeofenceService : Service(), LocationListener {
                 return ZoneStepResult("", fallbackDm, rc, false)
             }
 
-            // 0. Speed estimation (GPS Doppler speed with |Δd|/Δt fallback) + signed inward closing speed
+            // 0. Speed estimation (GPS Doppler speed with |Δd|/Δt fallback) + signed inward/outward rates
             var candSpeed = Double.NaN
-            if (hasGpsSpeed && acc <= 40.0) {
+            if (hasGpsSpeed && acc <= 55.0) {
                 candSpeed = gpsSpeedMps.coerceIn(0.0, 65.0)
-            } else if (state.lastSpdT.isFinite() && (t - state.lastSpdT) >= 0.4 && acc <= 40.0 && state.lastSpdAcc <= 40.0) {
+            } else if (state.lastSpdT.isFinite() && (t - state.lastSpdT) >= 0.4 && acc <= 55.0 && state.lastSpdAcc <= 55.0) {
                 val v = kotlin.math.abs(d - state.lastSpdD) / (t - state.lastSpdT)
                 if (v <= 60.0) {
                     candSpeed = v
                 }
             }
-            if (acc <= 40.0) {
+            if (acc <= 55.0) {
                 state.lastSpdD = d
                 state.lastSpdT = t
                 state.lastSpdAcc = acc
@@ -14261,27 +14378,37 @@ class YaadGeofenceService : Service(), LocationListener {
             }
 
             var candInwardRate = Double.NaN
-            if (state.lastCloseT.isFinite() && (t - state.lastCloseT) >= 0.4 && acc <= 40.0 && state.lastCloseAcc <= 40.0) {
+            if (state.lastCloseT.isFinite() && (t - state.lastCloseT) >= 0.4 && acc <= 55.0 && state.lastCloseAcc <= 55.0) {
                 val dtClose = t - state.lastCloseT
                 val rawRate = (state.lastCloseD - d) / dtClose
                 if (kotlin.math.abs(rawRate) <= 60.0) {
                     candInwardRate = rawRate
                 }
             }
-            if (acc <= 40.0) {
+            if (acc <= 55.0) {
                 state.lastCloseD = d
                 state.lastCloseT = t
                 state.lastCloseAcc = acc
             }
             if (candInwardRate.isFinite()) {
-                val cappedRate = if (hasGpsSpeed && acc <= 40.0 && candInwardRate > 0.0) {
+                val cappedIn = if (hasGpsSpeed && acc <= 55.0 && candInwardRate > 0.0) {
                     minOf(candInwardRate, maxOf(gpsSpeedMps * 1.35 + 1.5, 2.5))
                 } else {
                     candInwardRate
                 }
-                state.inwardRateHist.add(cappedRate)
+                state.inwardRateHist.add(cappedIn)
                 while (state.inwardRateHist.size > MEDIAN_N) {
                     state.inwardRateHist.removeAt(0)
+                }
+                val rawOutRate = -candInwardRate
+                val cappedOut = if (hasGpsSpeed && acc <= 55.0 && rawOutRate > 0.0) {
+                    minOf(rawOutRate, maxOf(gpsSpeedMps * 1.35 + 1.5, 2.5))
+                } else {
+                    rawOutRate
+                }
+                state.outwardRateHist.add(cappedOut)
+                while (state.outwardRateHist.size > MEDIAN_N) {
+                    state.outwardRateHist.removeAt(0)
                 }
             }
             val inwardClosingMps = if (state.inwardRateHist.isEmpty()) {
@@ -14290,6 +14417,12 @@ class YaadGeofenceService : Service(), LocationListener {
                 val sortedIn = state.inwardRateHist.sorted()
                 sortedIn[sortedIn.size / 2]
             }
+            val rawMedianOutwardMps = if (state.outwardRateHist.isEmpty()) {
+                0.0
+            } else {
+                val sortedOut = state.outwardRateHist.sorted()
+                sortedOut[sortedOut.size / 2]
+            }
 
             val medianSpd = if (state.spdHist.isEmpty()) {
                 0.0
@@ -14297,10 +14430,15 @@ class YaadGeofenceService : Service(), LocationListener {
                 val sortedSpd = state.spdHist.sorted()
                 sortedSpd[sortedSpd.size / 2]
             }
-            val effSpeed = if (hasGpsSpeed && acc <= 40.0 && candSpeed.isFinite() && candSpeed >= 1.5) {
+            val effSpeed = if (hasGpsSpeed && acc <= 55.0 && candSpeed.isFinite() && candSpeed >= 1.5) {
                 maxOf(medianSpd, candSpeed)
             } else {
                 medianSpd
+            }
+            val effOutwardMps = if (rawMedianOutwardMps >= 0.4) {
+                maxOf(rawMedianOutwardMps, minOf(effSpeed, rawMedianOutwardMps * 1.25))
+            } else {
+                0.0
             }
             state.lastEffSpeed = effSpeed
             val profile = computeZoneSpeedProfile(effSpeed, state.isStationary)
@@ -14333,9 +14471,20 @@ class YaadGeofenceService : Service(), LocationListener {
                 state.cancels = 0
             }
 
-            // 2. Hysteresis margins
+            // 2. Hysteresis margins & combined 50% / 20s-TTC exit threshold
             val hb = computeHystMargin(acc, rMeters)
             val hc = computeHystMargin(acc, rc)
+            val preExitLeadM = if (effOutwardMps >= EXIT_MIN_OUTWARD_MPS) {
+                minOf(EXIT_MAX_LOOKAHEAD_M, effOutwardMps * EXIT_TTC_SECONDS)
+            } else {
+                0.0
+            }
+            val ttcExitWarn = if (preExitLeadM >= 20.0) {
+                maxOf(rMeters * 0.25, rMeters - preExitLeadM)
+            } else {
+                exitWarn
+            }
+            val effectiveExitWarn = minOf(exitWarn, ttcExitWarn)
 
             // 3. First valid fix
             if (!state.hasInit) {
@@ -14353,6 +14502,8 @@ class YaadGeofenceService : Service(), LocationListener {
                 state.rearmT0 = Double.NaN
                 state.anchor = if (matchExit && state.pos == "IN") dm else Double.NaN
                 state.armedByDwell = false
+                state.latchedPreEnterRadiusM = 0.0
+                state.latchedExitWarnDistM = 0.0
                 state.emaMax = state.ema
                 return ZoneStepResult("", dm, rc, true)
             }
@@ -14410,12 +14561,13 @@ class YaadGeofenceService : Service(), LocationListener {
             // 5. Outer Boundary (R)
             val exitStartedFromInterior = matchExit && (
                 state.exitPhase == "ACTIVE" ||
-                    (state.exitArmed && state.anchor.isFinite() && state.anchor < exitWarn - minOf(hb, 12.0))
+                    (state.exitArmed && state.anchor.isFinite() && state.anchor < maxOf(effectiveExitWarn - minOf(hb, 12.0), rMeters * 0.25))
                 )
             val canLeaveBoundary = state.pos == "IN" && (
                 (t - state.lastPosChange) >= profile.minDwellS ||
                     (matchExit && state.exitPhase == "ACTIVE") ||
-                    (state.anchor.isFinite() && (dm - state.anchor) >= maxOf(15.0, 1.4 * acc))
+                    (state.anchor.isFinite() && (dm - state.anchor) >= maxOf(12.0, 1.1 * acc)) ||
+                    effOutwardMps >= 0.7
                 )
             val outReqGoodS = if (exitStartedFromInterior || effSpeed >= 2.0) minOf(profile.confirmGoodS, 1.0) else profile.confirmGoodS
             val outReqPoorS = if (exitStartedFromInterior || effSpeed >= 2.0) minOf(profile.confirmPoorS, 1.5) else profile.confirmPoorS
@@ -14454,6 +14606,7 @@ class YaadGeofenceService : Service(), LocationListener {
                 state.rearmT0 = Double.NaN
                 state.anchor = Double.NaN
                 state.armedByDwell = false
+                state.latchedExitWarnDistM = 0.0
                 state.bOutCnt = 0
                 state.bOutT0 = 0.0
                 state.exStartCnt = 0
@@ -14462,6 +14615,7 @@ class YaadGeofenceService : Service(), LocationListener {
                 state.preInT0 = 0.0
                 state.preCancelCnt = 0
                 state.preCancelT0 = 0.0
+                state.latchedPreEnterRadiusM = 0.0
                 if (matchEnter) {
                     state.enterArmed = true
                     if (state.enterPhase == "ACTIVE" || state.enterPhase == "PRE_ACTIVE") {
@@ -14485,9 +14639,11 @@ class YaadGeofenceService : Service(), LocationListener {
                 state.preInT0 = 0.0
                 state.preCancelCnt = 0
                 state.preCancelT0 = 0.0
+                state.latchedPreEnterRadiusM = 0.0
                 if (matchExit) {
                     state.exitArmed = true
                     state.exitPhase = "NONE"
+                    state.latchedExitWarnDistM = 0.0
                     state.anchor = dm
                     state.exStartCnt = 0
                     state.exStartT0 = 0.0
@@ -14503,22 +14659,23 @@ class YaadGeofenceService : Service(), LocationListener {
                 }
             }
 
-            // 5B. Hybrid Enter Layer 1: Speed-proportional ~1-minute pre-entry warning before reaching border R
+            // 5B. Hybrid Enter Layer 1: 20s speed-proportional pre-entry (max 500m), latched like expanded boundary
+            val effectiveInwardMps = if (inwardClosingMps >= PRE_ENTER_MIN_CLOSING_MPS) {
+                maxOf(inwardClosingMps, minOf(effSpeed, inwardClosingMps * 1.25))
+            } else {
+                0.0
+            }
+            val preEnterLeadMeters = minOf(
+                PRE_ENTER_MAX_LOOKAHEAD_M,
+                effectiveInwardMps * PRE_ENTER_TTC_SECONDS
+            )
+
             if (matchEnter && state.pos == "OUT" && state.enterArmed && state.enterPhase == "NONE") {
-                val effectiveInwardMps = if (inwardClosingMps >= PRE_ENTER_MIN_CLOSING_MPS) {
-                    maxOf(inwardClosingMps, minOf(effSpeed, inwardClosingMps * 1.25))
-                } else {
-                    0.0
-                }
-                val preEnterLeadMeters = minOf(
-                    PRE_ENTER_MAX_LOOKAHEAD_M,
-                    effectiveInwardMps * PRE_ENTER_TTC_SECONDS
-                )
                 val preEnterThresh = rMeters + preEnterLeadMeters
                 val preEnterCond = effectiveInwardMps >= PRE_ENTER_MIN_CLOSING_MPS &&
                     preEnterLeadMeters >= 20.0 &&
                     d <= preEnterThresh &&
-                    acc <= 40.0
+                    acc <= 45.0
                 val preReqGoodS = if (effSpeed >= 7.0) 1.0 else 1.5
                 val preRes = updateConfirm(
                     preEnterCond,
@@ -14533,6 +14690,10 @@ class YaadGeofenceService : Service(), LocationListener {
                 state.preInT0 = preRes.second.second
                 if (preRes.first) {
                     state.enterPhase = "PRE_ACTIVE"
+                    state.latchedPreEnterRadiusM = maxOf(
+                        rMeters + 20.0,
+                        minOf(rMeters + PRE_ENTER_MAX_LOOKAHEAD_M, rMeters + preEnterLeadMeters)
+                    )
                     state.preInCnt = 0
                     state.preInT0 = 0.0
                     state.preCancelCnt = 0
@@ -14544,12 +14705,19 @@ class YaadGeofenceService : Service(), LocationListener {
                 state.preInT0 = 0.0
             }
 
-            // Cleanly cancel PRE_ACTIVE if user turns away or stops approaching before crossing R
+            // Stabilized PRE_ACTIVE: NEVER cancel for traffic lights/stops/curves inside latched expanded boundary!
+            // Only cancel if user physically exits the latched expanded boundary (R + latchedLead + margin).
             if (matchEnter && state.pos == "OUT" && state.enterPhase == "PRE_ACTIVE") {
-                val movingAway = inwardClosingMps <= -0.5 ||
-                    (state.lastSpdT.isFinite() && inwardClosingMps < 0.25 && effSpeed < 0.5 && state.isStationary)
+                if (preEnterLeadMeters >= 20.0) {
+                    state.latchedPreEnterRadiusM = maxOf(
+                        state.latchedPreEnterRadiusM,
+                        minOf(rMeters + PRE_ENTER_MAX_LOOKAHEAD_M, rMeters + preEnterLeadMeters)
+                    )
+                }
+                val latchedOuterLimit = (if (state.latchedPreEnterRadiusM > rMeters) state.latchedPreEnterRadiusM else rMeters + 20.0) + maxOf(hb, 20.0)
+                val leftExpandedFence = dm > latchedOuterLimit && d > latchedOuterLimit
                 val preCancelRes = updateConfirm(
-                    movingAway,
+                    leftExpandedFence,
                     state.preCancelCnt,
                     state.preCancelT0,
                     acc,
@@ -14562,6 +14730,7 @@ class YaadGeofenceService : Service(), LocationListener {
                 if (preCancelRes.first) {
                     state.enterPhase = "NONE"
                     state.enterArmed = true
+                    state.latchedPreEnterRadiusM = 0.0
                     state.preCancelCnt = 0
                     state.preCancelT0 = 0.0
                     event = "ENTER_CANCEL"
@@ -14575,48 +14744,48 @@ class YaadGeofenceService : Service(), LocationListener {
             if (matchExit && state.pos == "IN" && state.exitPhase == "NONE") {
                 if (!state.anchor.isFinite()) {
                     state.anchor = dm
-                } else if (acc <= 30.0 && dm < exitWarn - minOf(hb, 12.0)) {
+                } else if (acc <= 35.0 && dm < effectiveExitWarn - minOf(hb, 12.0)) {
                     state.anchor = minOf(state.anchor, dm)
-                } else if (acc <= 30.0 && !state.isStationary && dm < state.anchor) {
+                } else if (acc <= 35.0 && !state.isStationary && dm < state.anchor) {
                     state.anchor = dm
                 }
             }
 
-            // 6. Hybrid Exit: EXIT_START starting at 50% radius (dm >= 0.50 * R), fast speed-adaptive departure detection
+            // 6. Hybrid Exit: EXIT_START at (dm >= 0.50 * R) OR (20s outward TTC, max 500m, dm >= 0.25 * R)
             if (
                 matchExit &&
                 state.pos == "IN" &&
                 state.exitArmed &&
                 state.exitPhase == "NONE" &&
                 t >= state.blockUntil &&
-                dm >= exitWarn
+                dm >= effectiveExitWarn
             ) {
-                val startedFromInterior = state.anchor.isFinite() && state.anchor < exitWarn - minOf(hb, 12.0)
-                val outwardDispThresh = maxOf(15.0, minOf(45.0, 0.05 * rMeters), 1.4 * acc)
-                val evalDistForDisp = if (profile.isSlowOrStill && !startedFromInterior && acc > 20.0) state.ema else dm
+                val outwardDispThresh = maxOf(12.0, minOf(35.0, 0.04 * rMeters), 1.2 * acc)
+                val evalDistForDisp = if (profile.isSlowOrStill && !exitStartedFromInterior && acc > 20.0) state.ema else dm
                 val dispFromAnchor = if (state.anchor.isFinite()) {
                     evalDistForDisp - state.anchor
                 } else {
-                    0.0
+                    rMeters * 0.50
                 }
-                val reachedHighRing = dm >= rMeters * 0.75 &&
-                    (!state.anchor.isFinite() || (dm - state.anchor) >= maxOf(12.0, acc))
+                val reachedMidOrHighRing = dm >= rMeters * 0.55 &&
+                    (!state.anchor.isFinite() || (dm - state.anchor) >= maxOf(10.0, acc * 0.9))
                 val movingOk = !profile.isSlowOrStill ||
-                    effSpeed >= 0.75 ||
-                    (startedFromInterior && dispFromAnchor >= maxOf(15.0, 1.4 * acc)) ||
-                    reachedHighRing ||
-                    (!state.isStationary && dispFromAnchor >= maxOf(25.0, 1.8 * acc))
+                    effSpeed >= 0.7 ||
+                    effOutwardMps >= 0.7 ||
+                    (exitStartedFromInterior && dispFromAnchor >= maxOf(12.0, 1.1 * acc)) ||
+                    reachedMidOrHighRing ||
+                    (!state.isStationary && dispFromAnchor >= maxOf(20.0, 1.5 * acc))
 
-                if ((dispFromAnchor >= outwardDispThresh || reachedHighRing) && movingOk) {
+                if ((dispFromAnchor >= outwardDispThresh || reachedMidOrHighRing) && movingOk) {
                     state.isStationary = false
                     state.stillSinceS = Double.NaN
                 }
 
-                val exStartReqGoodS = if (startedFromInterior || effSpeed >= 2.0) 1.0 else minOf(profile.confirmGoodS, 1.5)
-                val exStartReqPoorS = if (startedFromInterior || effSpeed >= 2.0) 1.5 else minOf(profile.confirmPoorS, 2.5)
+                val exStartReqGoodS = if (exitStartedFromInterior || effSpeed >= 2.0) 1.0 else minOf(profile.confirmGoodS, 1.5)
+                val exStartReqPoorS = if (exitStartedFromInterior || effSpeed >= 2.0) 1.5 else minOf(profile.confirmPoorS, 2.5)
 
                 val exStartRes = updateConfirm(
-                    (dispFromAnchor >= outwardDispThresh || reachedHighRing) && movingOk,
+                    (dispFromAnchor >= outwardDispThresh || reachedMidOrHighRing) && movingOk,
                     state.exStartCnt,
                     state.exStartT0,
                     acc,
@@ -14630,6 +14799,7 @@ class YaadGeofenceService : Service(), LocationListener {
                     state.exitPhase = "ACTIVE"
                     state.exitArmed = false
                     state.armedByDwell = false
+                    state.latchedExitWarnDistM = effectiveExitWarn
                     state.emaMax = state.ema
                     state.exStartCnt = 0
                     state.exStartT0 = 0.0
@@ -14642,14 +14812,19 @@ class YaadGeofenceService : Service(), LocationListener {
                 state.exStartT0 = 0.0
             }
 
-            // 7. Turn back while Exit ACTIVE (moves back below 0.50 * R - hb or drops significantly from emaMax)
+            // 7. Turn back while Exit ACTIVE (moves cleanly back below latched threshold or drops significantly from emaMax)
             if (matchExit && state.exitPhase == "ACTIVE") {
                 if (!state.emaMax.isFinite() || state.ema > state.emaMax) {
                     state.emaMax = state.ema
                 }
+                val latchedExitRef = if (state.latchedExitWarnDistM > 0.0) {
+                    minOf(exitWarn, state.latchedExitWarnDistM)
+                } else {
+                    effectiveExitWarn
+                }
                 val backThresh = maxOf(BACK_MIN, BACK_ACC * acc, BACK_FRAC * rMeters)
                 val dropFromMax = state.emaMax - state.ema
-                val tbCond = dm < exitWarn - minOf(hb, 12.0) || dropFromMax >= backThresh
+                val tbCond = dm < latchedExitRef - minOf(hb, 15.0) || dropFromMax >= backThresh
                 val tbRes = updateConfirm(
                     tbCond,
                     state.tbCnt,
@@ -14664,6 +14839,7 @@ class YaadGeofenceService : Service(), LocationListener {
                 if (tbRes.first) {
                     state.exitPhase = "NONE"
                     state.exitArmed = true
+                    state.latchedExitWarnDistM = 0.0
                     state.anchor = state.ema
                     state.tbCnt = 0
                     state.tbT0 = 0.0

@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { CheckCircle2, Clock, Edit2, Minus, Navigation, Volume2, VolumeX, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { LivePolarRadar } from './LivePolarRadar';
 import appIcon from '../assets/images/icon.png';
 import {
@@ -375,14 +375,7 @@ export const GeofenceAlertModal: React.FC<GeofenceAlertModalProps> = ({
     }
   };
 
-  const formatDistanceText = (meters: number): { value: string; unit: string } => {
-    if (meters >= 1000) {
-      const km = Number((meters / 1000).toFixed(2));
-      return {
-        value: isEn ? String(km) : toPersianDigits(km),
-        unit: isEn ? 'km' : 'کیلومتر',
-      };
-    }
+  const formatMetersOnly = (meters: number): { value: string; unit: string } => {
     const m = Math.max(0, Math.round(meters));
     return {
       value: isEn ? String(m) : toPersianDigits(m),
@@ -392,25 +385,19 @@ export const GeofenceAlertModal: React.FC<GeofenceAlertModalProps> = ({
 
   const getConciseStatusText = (item: GeofenceAlertData): string => {
     const phase: GeofenceScenarioPhase | undefined = item.scenarioPhase;
-    const remSec =
-      typeof item.phaseRemainingSeconds === 'number' && item.phaseRemainingSeconds > 0
-        ? isEn
-          ? ` (${item.phaseRemainingSeconds}s)`
-          : ` (${toPersianDigits(item.phaseRemainingSeconds)} ثانیه)`
-        : '';
 
     if (item.visualBannerMessage) {
-      return `${item.visualBannerMessage}${remSec}`;
+      return item.visualBannerMessage;
     }
     if (phase === 'enter_center_5hz' || phase === 'enter_center_visual_10s') {
       return isEn
-        ? `Arrived at central zone of «${item.locationTitle}»${remSec}`
-        : `رسیدن به ناحیه مرکزی «${item.locationTitle}»${remSec}`;
+        ? `Arrived at central zone of «${item.locationTitle}»`
+        : `رسیدن به ناحیه مرکزی «${item.locationTitle}»`;
     }
     if (phase === 'exit_border_5hz' || phase === 'exit_crossed_visual_10s') {
       return isEn
-        ? `Exited geofence «${item.locationTitle}»${remSec}`
-        : `خارج شدن از حصار مکانی «${item.locationTitle}»${remSec}`;
+        ? `Exited geofence «${item.locationTitle}»`
+        : `خارج شدن از حصار مکانی «${item.locationTitle}»`;
     }
     if (phase === 'exit_moving_out' || item.triggerType === 'exit' || item.triggerOn === 'exit') {
       return isEn
@@ -427,6 +414,10 @@ export const GeofenceAlertModal: React.FC<GeofenceAlertModalProps> = ({
   const primaryItem = sortedAlerts[0];
   const primaryIntervalMs = primaryItem.sonarIntervalMs || 6000;
   const isPrimary5Hz = !primaryItem.isVisualOnly && primaryIntervalMs <= 200;
+  const isSub10mPrimary =
+    primaryItem.triggerType === 'arrived_under_10m' ||
+    primaryItem.scenarioPhase === 'enter_center_5hz' ||
+    primaryItem.scenarioPhase === 'enter_center_visual_10s';
   const primaryRadarMode: 'enter' | 'exit' =
     primaryItem.sonarMode === 'exit' ||
     primaryItem.triggerType === 'exit' ||
@@ -504,7 +495,7 @@ export const GeofenceAlertModal: React.FC<GeofenceAlertModalProps> = ({
               </div>
 
               {(() => {
-                const distF = formatDistanceText(primaryItem.initialDistance);
+                const distF = formatMetersOnly(primaryItem.initialDistance);
                 return (
                   <span
                     className="w-full rounded-lg bg-emerald-500/25 border border-emerald-400/50 px-1 py-0.5 text-[10px] font-black text-emerald-200 truncate text-center leading-tight tabular-nums"
@@ -528,18 +519,19 @@ export const GeofenceAlertModal: React.FC<GeofenceAlertModalProps> = ({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0, pointerEvents: 'none' }}
           transition={{ duration: 0.16, ease: 'easeOut' }}
-          className="fixed inset-0 z-[110] bg-black/85 flex items-center justify-center px-1.5 py-2 sm:p-4 select-none overflow-y-auto"
+          className={`fixed inset-0 z-[110] bg-[#021411]/90 flex items-center justify-center select-none ${
+            !isMultiMode ? 'px-[6px] pt-[14px] pb-[10px]' : 'px-[12px] pt-[24px] pb-[16px]'
+          }`}
           style={{ willChange: 'opacity' }}
           dir={isEn ? 'ltr' : 'rtl'}
         >
           {!isMultiMode ? (
             /* =====================================================================
-               SINGLE CONCISE GEOFENCE ALERT CARD WITH LIVE POLAR TRAJECTORY RADAR:
-               0. Top-Left Close (X) & Top-Right Minimize (—) Window Controls
-               1. Location Name + Short Status Phrase (Compact)
-               2. Expanded Live Polar Trajectory Radar (20px from screen edges, YAAD App Logo marker)
-               3. Live Distance + Geofence Radius (Compact)
-               4. Prominent «الان نه (Snooze)» Pass-Through Button + 4 Action Buttons
+               SINGLE CONCISE GEOFENCE ALERT CARD (100% PARITY WITH NATIVE POPUP):
+               0. TopWindowControlBar: ✕ | 📍 رادار هوشمند یاد | —
+               1. topTitleBox: Location Name (28px white) + Short Status (#FDE047)
+               2. LivePolarRadar + Distance Card (#03221D / #FBBF24 / meters-only)
+               3. Snooze (#78350F / #F59E0B) + Fixed 2x2 Action Buttons Grid
                ===================================================================== */
             <motion.div
               key={primaryItem.id}
@@ -549,319 +541,312 @@ export const GeofenceAlertModal: React.FC<GeofenceAlertModalProps> = ({
               transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
               style={{ willChange: 'transform, opacity' }}
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-md rounded-3xl border-2 border-emerald-400/90 bg-gradient-to-b from-[#042621] via-[#031D19] to-[#021512] shadow-[0_0_50px_rgba(16,185,129,0.35)] overflow-hidden px-1.5 py-2 sm:p-4 flex flex-col items-center text-center space-y-1.5"
+              className={`w-full max-w-md h-full max-h-[calc(100dvh-24px)] rounded-[24px] border-[2.2px] shadow-[0_12px_40px_rgba(0,0,0,0.65)] overflow-hidden px-[8px] pt-[8px] pb-[10px] flex flex-col justify-between items-center text-center ${
+                isSub10mPrimary
+                  ? 'bg-[#052B22] border-[#34D399]'
+                  : 'bg-[#04231F] border-[#10B981]'
+              }`}
             >
-              {/* Separate 10-second entry toast if distinct from current status */}
-              {primaryItem.entryToastMessage &&
-                primaryItem.entryToastMessage !== getConciseStatusText(primaryItem) && (
-                  <div className="w-[calc(100%-8px)] rounded-xl border border-emerald-300/80 bg-emerald-500/20 px-3 py-1 text-xs font-black text-emerald-100">
-                    {primaryItem.entryToastMessage}
-                  </div>
-                )}
-
-              {/* 1. Header Box with Top-Left Close (X), Location Name + Status, and Top-Right Minimize (—) */}
-              <div className="w-[calc(100%-8px)] px-3 py-2 rounded-2xl bg-[#074239]/95 border border-emerald-300/75 shadow-[inset_0_1px_0_rgba(255,255,255,0.1)] flex items-center justify-between gap-2" dir="ltr">
-                {/* Top-Left: Close Completely (X) */}
+              {/* Top Window Control Bar: Left = Close (✕), Center = 📍 رادار هوشمند یاد, Right = Minimize (—) */}
+              <div className="w-full flex items-center justify-between mb-[6px] shrink-0" dir="ltr">
                 <button
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
                     handleCloseAllCompletely();
                   }}
-                  className="w-8 h-8 rounded-xl bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/60 text-rose-200 flex items-center justify-center shrink-0 transition-all cursor-pointer active:scale-90"
+                  className="w-[34px] h-[34px] rounded-[12px] bg-[#3B0A14] hover:bg-[#4C0E1B] border-[1.2px] border-[#F43F5E] text-[#FCA5A5] text-[15px] font-bold flex items-center justify-center shrink-0 cursor-pointer active:scale-90 transition-transform"
                   title={isEn ? 'Close completely' : 'بستن کامل'}
                   aria-label={isEn ? 'Close completely' : 'بستن کامل'}
                 >
-                  <X className="w-4 h-4 stroke-[2.5]" />
+                  ✕
                 </button>
 
-                {/* Center: Location Name + Short Status Phrase */}
-                <div className="min-w-0 flex-1 text-center space-y-1" dir={isEn ? 'ltr' : 'rtl'}>
-                  <h2 className="text-xl sm:text-2xl font-black text-white tracking-tight leading-snug break-words drop-shadow-[0_1px_8px_rgba(52,211,153,0.4)]">
-                    {primaryItem.locationTitle}
-                  </h2>
-                  <p className="text-xs sm:text-sm font-extrabold text-amber-300 leading-tight">
-                    {getConciseStatusText(primaryItem)}
-                  </p>
-                </div>
+                <span
+                  className={`flex-1 px-[8px] text-[12.5px] font-bold truncate text-center ${
+                    isSub10mPrimary ? 'text-[#34D399]' : 'text-[#10B981]'
+                  }`}
+                  dir={isEn ? 'ltr' : 'rtl'}
+                >
+                  {isEn ? '📍 YAAD Live Radar' : '📍 رادار هوشمند یاد'}
+                </span>
 
-                {/* Top-Right: Minimize Temporarily (—) */}
                 <button
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
                     handleMinimizeModal();
                   }}
-                  className="w-8 h-8 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-400/60 text-emerald-100 flex items-center justify-center shrink-0 transition-all cursor-pointer active:scale-90"
+                  className={`w-[34px] h-[34px] rounded-[12px] bg-[#0F2925] hover:bg-[#153833] border-[1.2px] text-[#E2E8F0] text-[15px] font-bold flex items-center justify-center shrink-0 cursor-pointer active:scale-90 transition-transform ${
+                    isSub10mPrimary ? 'border-[#34D399]' : 'border-[#10B981]'
+                  }`}
                   title={isEn ? 'Minimize temporarily' : 'مینیمایز (بستن موقت)'}
                   aria-label={isEn ? 'Minimize temporarily' : 'مینیمایز (بستن موقت)'}
                 >
-                  <Minus className="w-4 h-4 stroke-[2.5]" />
+                  —
                 </button>
               </div>
 
-            {/* 2. Expanded Live Polar Trajectory Radar Graph with YAAD App Logo Marker */}
-            <LivePolarRadar
-              locationTitle={primaryItem.locationTitle}
-              distanceMeters={primaryItem.initialDistance}
-              radiusMeters={primaryItem.radius || 200}
-              targetLat={primaryItem.latitude}
-              targetLon={primaryItem.longitude}
-              userLat={liveUserPos?.latitude}
-              userLon={liveUserPos?.longitude}
-              mode={primaryRadarMode}
-              is5Hz={isPrimary5Hz}
-              isVisualOnly={Boolean(primaryItem.isVisualOnly)}
-              pingBeat={pingBeat}
-              language={language}
-            />
-
-            {/* 3. Live Distance + Geofence Radius (Compact) */}
-            {(() => {
-              const distFormatted = formatDistanceText(primaryItem.initialDistance);
-              const radiusFormatted = formatDistanceText(primaryItem.radius || 200);
-              return (
-                <div className="w-[calc(100%-8px)] rounded-2xl border border-amber-400/75 bg-[#03231E]/95 shadow-[0_0_20px_rgba(251,191,36,0.18)] px-3 py-1.5 flex flex-col items-center justify-center gap-0.5 tabular-nums">
-                  <div className="flex items-baseline justify-center gap-1.5">
-                    <span className="text-3xl sm:text-4xl font-black font-mono tracking-tight text-amber-300 leading-none drop-shadow-[0_2px_10px_rgba(253,224,71,0.35)]">
-                      {distFormatted.value}
-                    </span>
-                    <span className="text-sm sm:text-base font-black text-emerald-200">
-                      {distFormatted.unit}
-                    </span>
-                  </div>
-                  <div className="text-[11px] sm:text-xs font-extrabold text-cyan-200/90 leading-tight">
-                    {isEn
-                      ? `Geofence Radius: ${radiusFormatted.value} ${radiusFormatted.unit}`
-                      : `شعاع حصار: ${radiusFormatted.value} ${radiusFormatted.unit}`}
-                  </div>
-                </div>
-              );
-            })()}
-
-            {/* 4A. Prominent Pass-Through Snooze Button: «الان نه (Snooze)» */}
-            <button
-              type="button"
-              onClick={() => handleSnoozePassThroughItem(primaryItem)}
-              className="w-[calc(100%-8px)] min-h-[40px] py-2 px-3 rounded-2xl bg-gradient-to-r from-[#FF8C00] to-amber-500 hover:from-[#FF9E1F] hover:to-amber-400 text-stone-950 font-black text-xs sm:text-sm transition-all cursor-pointer active:scale-95 flex items-center justify-center gap-2 shadow-lg shadow-amber-500/25 border border-amber-300/80"
-            >
-              <Clock className="w-4 h-4 stroke-[2.5] shrink-0" />
-              <span>{isEn ? 'Not Now (5m Snooze)' : 'الان نه (۵ دقیقه)'}</span>
-            </button>
-
-            {/* 4B. 4 Concise Action Buttons (Compact): قطع صدا، توقف، مسیریابی، ویرایش */}
-            <div className="w-[calc(100%-8px)] grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-              <button
-                type="button"
-                onClick={() => handleToggleMuteItem(primaryItem)}
-                className={`min-h-[36px] py-1.5 px-2 rounded-xl font-black text-xs transition-all cursor-pointer active:scale-95 flex items-center justify-center gap-1.5 border shadow-sm whitespace-nowrap ${
-                  primaryItem.isAudioMuted
-                    ? 'bg-amber-500/20 border-amber-400 text-amber-200'
-                    : 'bg-rose-500/20 border-rose-400/80 text-rose-200'
+              {/* 1. TOP SECTION: Location Name + Short Status Phrase */}
+              <div
+                className={`w-full rounded-[16px] bg-[#074239] border-[1.8px] px-[12px] py-[10px] flex flex-col items-center justify-center shrink-0 ${
+                  isSub10mPrimary ? 'border-[#34D399]' : 'border-[#10B981]'
                 }`}
               >
-                {primaryItem.isAudioMuted ? (
-                  <>
-                    <Volume2 className="w-3.5 h-3.5 shrink-0 text-amber-300" />
-                    <span>{isEn ? 'Unmute' : 'وصل صدا'}</span>
-                  </>
-                ) : (
-                  <>
-                    <VolumeX className="w-3.5 h-3.5 shrink-0 text-rose-300" />
-                    <span>{isEn ? 'Mute' : 'قطع صدا'}</span>
-                  </>
-                )}
-              </button>
+                <h2 className="text-[28px] leading-[1.15] font-black text-white line-clamp-2 break-words">
+                  {primaryItem.locationTitle}
+                </h2>
+                <p className="w-full text-[12.5px] font-bold text-[#FDE047] mt-[3px] truncate">
+                  {getConciseStatusText(primaryItem)}
+                </p>
+              </div>
 
-              <button
-                type="button"
-                onClick={() => handleStopItemOperation(primaryItem)}
-                className="min-h-[36px] py-1.5 px-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-black text-xs transition-all cursor-pointer active:scale-95 flex items-center justify-center gap-1.5 shadow-md shadow-emerald-500/25 whitespace-nowrap"
-              >
-                <CheckCircle2 className="w-3.5 h-3.5 stroke-[2.5] shrink-0" />
-                <span>{isEn ? 'Stop' : 'توقف'}</span>
-              </button>
+              {/* 2. CENTER SECTION: Expanded Live Polar Trajectory Radar + Distance Box */}
+              <div className="w-full flex-1 min-h-0 flex flex-col items-center justify-center">
+                <div className="w-full max-w-[min(calc(100vw-44px),36dvh)] mx-auto flex items-center justify-center">
+                  <LivePolarRadar
+                    locationTitle={primaryItem.locationTitle}
+                    distanceMeters={primaryItem.initialDistance}
+                    radiusMeters={primaryItem.radius || 200}
+                    targetLat={primaryItem.latitude}
+                    targetLon={primaryItem.longitude}
+                    userLat={liveUserPos?.latitude}
+                    userLon={liveUserPos?.longitude}
+                    mode={primaryRadarMode}
+                    is5Hz={isPrimary5Hz}
+                    isVisualOnly={Boolean(primaryItem.isVisualOnly)}
+                    pingBeat={pingBeat}
+                    language={language}
+                  />
+                </div>
 
-              <button
-                type="button"
-                onClick={() => handleDirectionsItem(primaryItem)}
-                className="min-h-[36px] py-1.5 px-2 rounded-xl bg-sky-500/25 hover:bg-sky-500/35 text-sky-200 border border-sky-400/80 font-black text-xs transition-all cursor-pointer active:scale-95 flex items-center justify-center gap-1.5 shadow-sm whitespace-nowrap"
-              >
-                <Navigation className="w-3.5 h-3.5 shrink-0 text-sky-300" />
-                <span>{isEn ? 'Directions' : 'مسیریابی'}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleEditItem(primaryItem)}
-                className="min-h-[36px] py-1.5 px-2 rounded-xl bg-[#073B33] hover:bg-[#0B4F45] text-cyan-200 border border-cyan-400/70 font-black text-xs transition-all cursor-pointer active:scale-95 flex items-center justify-center gap-1.5 shadow-sm whitespace-nowrap"
-              >
-                <Edit2 className="w-3.5 h-3.5 shrink-0 text-cyan-300" />
-                <span>{isEn ? 'Edit' : 'ویرایش'}</span>
-              </button>
-            </div>
-          </motion.div>
-        ) : (
-          /* =====================================================================
-             MULTI-GEOFENCE CONCISE STACKED CARDS (N >= 2 SIMULTANEOUS ALERTS)
-             ===================================================================== */
-          <motion.div
-            initial={{ opacity: 0, y: 12, scale: 0.97 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 10, scale: 0.97 }}
-            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-            style={{ willChange: 'transform, opacity' }}
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-lg max-h-[92vh] flex flex-col rounded-3xl border-2 border-emerald-400/90 bg-gradient-to-b from-[#042621] via-[#031D19] to-[#021512] shadow-[0_0_50px_rgba(16,185,129,0.35)] overflow-hidden p-4 space-y-3"
-          >
-            {/* Top Window Control Row for Multi-Geofence Card (Top-Left = Close (X), Top-Right = Minimize (—)) */}
-            <div className="flex items-center justify-between gap-2 pb-1 border-b border-emerald-500/30" dir="ltr">
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handleCloseAllCompletely();
-                }}
-                className="w-8 h-8 rounded-xl bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/60 text-rose-200 flex items-center justify-center shrink-0 transition-all cursor-pointer active:scale-90"
-                title={isEn ? 'Close completely' : 'بستن کامل'}
-                aria-label={isEn ? 'Close completely' : 'بستن کامل'}
-              >
-                <X className="w-4 h-4 stroke-[2.5]" />
-              </button>
-
-              <span className="text-xs sm:text-sm font-black text-emerald-300 truncate" dir={isEn ? 'ltr' : 'rtl'}>
-                {isEn
-                  ? `📡 ${sortedAlerts.length} Active Geofence Alerts`
-                  : `📡 ${toPersianDigits(sortedAlerts.length)} اعلان حصار مکانی فعال`}
-              </span>
-
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handleMinimizeModal();
-                }}
-                className="w-8 h-8 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-400/60 text-emerald-100 flex items-center justify-center shrink-0 transition-all cursor-pointer active:scale-90"
-                title={isEn ? 'Minimize temporarily' : 'مینیمایز (بستن موقت)'}
-                aria-label={isEn ? 'Minimize temporarily' : 'مینیمایز (بستن موقت)'}
-              >
-                <Minus className="w-4 h-4 stroke-[2.5]" />
-              </button>
-            </div>
-
-            <div className="flex-1 overflow-y-auto space-y-3 pr-0.5">
-              {sortedAlerts.map((item, idx) => {
-                const isTopPriority = idx === 0;
-                const distFormatted = formatDistanceText(item.initialDistance);
-
-                return (
-                  <div
-                    key={item.id || item.targetId}
-                    className={`w-full rounded-2xl p-3.5 transition-all space-y-2.5 ${
-                      isTopPriority
-                        ? 'bg-[#063830] border-2 border-emerald-400 shadow-[0_0_20px_rgba(16,185,129,0.25)]'
-                        : 'bg-[#04241F]/90 border border-emerald-500/40'
-                    }`}
-                  >
-                    {/* Location Name + Short Status + Live Distance + Geofence Radius */}
-                    {(() => {
-                      const radiusFormatted = formatDistanceText(item.radius || 200);
-                      return (
-                        <div className="flex items-center justify-between gap-3 bg-[#031D19]/90 rounded-xl px-3.5 py-2.5 border border-emerald-400/45">
-                          <div className="min-w-0 flex-1 text-start">
-                            <h3 className="text-lg sm:text-xl font-black text-white leading-snug break-words">
-                              {item.locationTitle}
-                            </h3>
-                            <p className="text-xs font-extrabold text-amber-300 mt-0.5 truncate">
-                              {getConciseStatusText(item)}
-                            </p>
-                            <p className="text-[11px] font-bold text-cyan-200/90 mt-0.5 truncate">
-                              {isEn
-                                ? `Radius: ${radiusFormatted.value} ${radiusFormatted.unit}`
-                                : `شعاع حصار: ${radiusFormatted.value} ${radiusFormatted.unit}`}
-                            </p>
-                          </div>
-
-                          <div className="shrink-0 text-end font-mono tabular-nums bg-[#03231E] px-3.5 py-2 rounded-xl border border-amber-400/70">
-                            <div className="text-2xl sm:text-3xl font-black text-amber-300 leading-none">
-                              {distFormatted.value}
-                            </div>
-                            <div className="text-xs font-extrabold text-emerald-200 mt-1">
-                              {distFormatted.unit}
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    })()}
-
-                    {/* Prominent Pass-Through Snooze Button: «الان نه (Snooze)» */}
-                    <button
-                      type="button"
-                      onClick={() => handleSnoozePassThroughItem(item)}
-                      className="w-full min-h-[40px] py-2 px-3 rounded-xl bg-gradient-to-r from-[#FF8C00] to-amber-500 hover:from-[#FF9E1F] hover:to-amber-400 text-stone-950 font-black text-xs transition-all cursor-pointer active:scale-95 flex items-center justify-center gap-1.5 shadow-md border border-amber-300/80"
-                    >
-                      <Clock className="w-4 h-4 stroke-[2.5] shrink-0" />
-                      <span>{isEn ? 'Not Now (5m Snooze)' : 'الان نه (۵ دقیقه)'}</span>
-                    </button>
-
-                    {/* 4 Concise Buttons: قطع صدا، توقف، مسیریابی، ویرایش */}
-                    <div className="grid grid-cols-4 gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => handleToggleMuteItem(item)}
-                        className={`min-h-[42px] py-2 px-1.5 rounded-xl font-black text-[11px] transition-all cursor-pointer active:scale-95 flex items-center justify-center gap-1 border whitespace-nowrap ${
-                          item.isAudioMuted
-                            ? 'bg-amber-500/20 border-amber-400 text-amber-200'
-                            : 'bg-rose-500/20 border-rose-400/70 text-rose-200'
-                        }`}
-                      >
-                        {item.isAudioMuted ? (
-                          <>
-                            <Volume2 className="w-3.5 h-3.5 shrink-0 text-amber-300" />
-                            <span className="truncate">{isEn ? 'Unmute' : 'وصل صدا'}</span>
-                          </>
-                        ) : (
-                          <>
-                            <VolumeX className="w-3.5 h-3.5 shrink-0 text-rose-300" />
-                            <span className="truncate">{isEn ? 'Mute' : 'قطع صدا'}</span>
-                          </>
-                        )}
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => handleStopItemOperation(item)}
-                        className="min-h-[42px] py-2 px-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-black text-[11px] transition-all cursor-pointer active:scale-95 flex items-center justify-center gap-1 shadow-md whitespace-nowrap"
-                      >
-                        <CheckCircle2 className="w-3.5 h-3.5 stroke-[2.5] shrink-0" />
-                        <span className="truncate">{isEn ? 'Stop' : 'توقف'}</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => handleDirectionsItem(item)}
-                        className="min-h-[42px] py-2 px-1.5 rounded-xl bg-sky-500/25 hover:bg-sky-500/35 text-sky-200 border border-sky-400/80 font-black text-[11px] transition-all cursor-pointer active:scale-95 flex items-center justify-center gap-1 whitespace-nowrap"
-                      >
-                        <Navigation className="w-3.5 h-3.5 shrink-0 text-sky-300" />
-                        <span className="truncate">{isEn ? 'Directions' : 'مسیریابی'}</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => handleEditItem(item)}
-                        className="min-h-[42px] py-2 px-1.5 rounded-xl bg-[#073B33] hover:bg-[#0B4F45] text-cyan-200 border border-cyan-400/70 font-black text-[11px] transition-all cursor-pointer active:scale-95 flex items-center justify-center gap-1 whitespace-nowrap"
-                      >
-                        <Edit2 className="w-3.5 h-3.5 shrink-0 text-cyan-300" />
-                        <span className="truncate">{isEn ? 'Edit' : 'ویرایش'}</span>
-                      </button>
+                {(() => {
+                  const distFormatted = formatMetersOnly(primaryItem.initialDistance);
+                  const radiusFormatted = formatMetersOnly(primaryItem.radius || 200);
+                  return (
+                    <div className="w-full rounded-[16px] border-[1.8px] border-[#FBBF24] bg-[#03221D] px-[16px] py-[8px] mt-[6px] flex flex-col items-center justify-center tabular-nums shrink-0">
+                      <div className="flex items-baseline justify-center gap-1.5 leading-none">
+                        <span className="text-[31px] font-black text-[#FEF08A] leading-none">
+                          {distFormatted.value}
+                        </span>
+                        <span className="text-[24px] font-black text-[#6EE7B7] leading-none">
+                          {distFormatted.unit}
+                        </span>
+                      </div>
+                      <div className="text-[11.5px] font-bold text-[#A7F3D0] mt-[2px] leading-tight">
+                        {isEn
+                          ? `Geofence Radius: ${radiusFormatted.value} ${radiusFormatted.unit}`
+                          : `شعاع حصار: ${radiusFormatted.value} ${radiusFormatted.unit}`}
+                      </div>
                     </div>
-                  </div>
-                );
-              })}
-            </div>
-          </motion.div>
-        )}
-      </motion.div>
+                  );
+                })()}
+              </div>
+
+              {/* 3. BOTTOM SECTION: Prominent Snooze Button + 4 Buttons in Fixed 2x2 Grid */}
+              <div className="w-full shrink-0">
+                <button
+                  type="button"
+                  onClick={() => handleSnoozePassThroughItem(primaryItem)}
+                  className="w-full mt-[6px] py-[10px] px-[10px] rounded-[14px] bg-[#78350F] hover:bg-[#92400E] border-[1.6px] border-[#F59E0B] text-[#FEF3C7] text-[13.5px] font-bold cursor-pointer active:scale-95 transition-transform flex items-center justify-center truncate"
+                >
+                  {isEn ? '⏱ Not Now (5m Snooze)' : '⏱ الان نه (۵ دقیقه)'}
+                </button>
+
+                <div className="w-full grid grid-cols-2 gap-[6px] mt-[5px]">
+                  <button
+                    type="button"
+                    onClick={() => handleToggleMuteItem(primaryItem)}
+                    className="py-[8px] px-[6px] rounded-[14px] bg-[#451A03] hover:bg-[#5E2505] border-[1.2px] border-[#F59E0B] text-[#FDE68A] text-[12.5px] font-bold cursor-pointer active:scale-95 transition-transform flex items-center justify-center truncate"
+                  >
+                    {primaryItem.isAudioMuted
+                      ? isEn
+                        ? '🔊 Unmute'
+                        : '🔊 وصل صدا'
+                      : isEn
+                      ? '🔇 Mute'
+                      : '🔇 قطع صدا'}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleStopItemOperation(primaryItem)}
+                    className="py-[8px] px-[6px] rounded-[14px] bg-[#10B981] hover:bg-[#059669] text-[#022C22] text-[12.5px] font-bold cursor-pointer active:scale-95 transition-transform flex items-center justify-center truncate"
+                  >
+                    {isEn ? '⏹ Stop' : '⏹ توقف'}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleDirectionsItem(primaryItem)}
+                    className="py-[8px] px-[6px] rounded-[14px] bg-[#0C4A6E] hover:bg-[#075985] border-[1.2px] border-[#38BDF8] text-[#E0F2FE] text-[12.5px] font-bold cursor-pointer active:scale-95 transition-transform flex items-center justify-center truncate"
+                  >
+                    {isEn ? '🧭 Directions' : '🧭 مسیریابی'}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleEditItem(primaryItem)}
+                    className="py-[8px] px-[6px] rounded-[14px] bg-[#052E28] hover:bg-[#073D35] border-[1.2px] border-[#14B8A6] text-[#5EEAD4] text-[12.5px] font-bold cursor-pointer active:scale-95 transition-transform flex items-center justify-center truncate"
+                  >
+                    {isEn ? '✎ Edit' : '✎ ویرایش'}
+                  </button>
+                </div>
+              </div>
+            </motion.div>
+          ) : (
+            /* =====================================================================
+               MULTI-GEOFENCE CONCISE STACKED CARDS (100% PARITY WITH NATIVE POPUP)
+               ===================================================================== */
+            <motion.div
+              initial={{ opacity: 0, y: 12, scale: 0.97 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 10, scale: 0.97 }}
+              transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+              style={{ willChange: 'transform, opacity' }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-lg h-full max-h-[calc(100dvh-40px)] flex flex-col rounded-[24px] border-[2.2px] border-[#10B981] bg-[#04231F] shadow-[0_12px_40px_rgba(0,0,0,0.65)] overflow-hidden px-[14px] pt-[12px] pb-[14px]"
+            >
+              {/* Top Window Control Bar */}
+              <div className="w-full flex items-center justify-between mb-[6px] shrink-0" dir="ltr">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleCloseAllCompletely();
+                  }}
+                  className="w-[34px] h-[34px] rounded-[12px] bg-[#3B0A14] hover:bg-[#4C0E1B] border-[1.2px] border-[#F43F5E] text-[#FCA5A5] text-[15px] font-bold flex items-center justify-center shrink-0 cursor-pointer active:scale-90 transition-transform"
+                  title={isEn ? 'Close completely' : 'بستن کامل'}
+                  aria-label={isEn ? 'Close completely' : 'بستن کامل'}
+                >
+                  ✕
+                </button>
+
+                <span
+                  className="flex-1 px-[8px] text-[12.5px] font-bold text-[#10B981] truncate text-center"
+                  dir={isEn ? 'ltr' : 'rtl'}
+                >
+                  {isEn
+                    ? `📍 ${sortedAlerts.length} Active Geofences`
+                    : `📍 ${toPersianDigits(sortedAlerts.length)} یادآور مکانی فعال`}
+                </span>
+
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleMinimizeModal();
+                  }}
+                  className="w-[34px] h-[34px] rounded-[12px] bg-[#0F2925] hover:bg-[#153833] border-[1.2px] border-[#10B981] text-[#E2E8F0] text-[15px] font-bold flex items-center justify-center shrink-0 cursor-pointer active:scale-90 transition-transform"
+                  title={isEn ? 'Minimize temporarily' : 'مینیمایز (بستن موقت)'}
+                  aria-label={isEn ? 'Minimize temporarily' : 'مینیمایز (بستن موقت)'}
+                >
+                  —
+                </button>
+              </div>
+
+              <div className="flex-1 overflow-y-auto space-y-[10px]">
+                {sortedAlerts.map((item, idx) => {
+                  const isTopPriority = idx === 0;
+                  const distFormatted = formatMetersOnly(item.initialDistance);
+                  const radiusFormatted = formatMetersOnly(item.radius || 200);
+                  const statusStr = getConciseStatusText(item);
+
+                  return (
+                    <div
+                      key={item.id || item.targetId}
+                      className={`w-full rounded-[18px] px-[14px] py-[12px] ${
+                        isTopPriority
+                          ? 'bg-[#063830] border-[2px] border-[#10B981]'
+                          : 'bg-[#04221D] border-[1.2px] border-emerald-500/45'
+                      }`}
+                    >
+                      {/* 1. Location Name + Live Distance Pill */}
+                      <div className="flex items-center justify-between gap-[8px]">
+                        <h3 className="flex-1 text-[24px] leading-tight font-black text-white line-clamp-2 break-words text-start">
+                          {item.locationTitle}
+                        </h3>
+
+                        <div className="shrink-0 bg-[#03221D] border-[1.5px] border-[#FBBF24] rounded-[12px] px-[12px] py-[6px] tabular-nums leading-none flex items-baseline gap-1">
+                          <span className="text-[21px] font-black text-[#FEF08A] leading-none">
+                            {distFormatted.value}
+                          </span>
+                          <span className="text-[16px] font-black text-[#6EE7B7] leading-none">
+                            {distFormatted.unit}
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Radius Badge */}
+                      <p className="text-[12px] font-bold text-[#6EE7B7] mt-[4px] text-start">
+                        {isEn
+                          ? `Geofence Radius: ${radiusFormatted.value} ${radiusFormatted.unit}`
+                          : `شعاع حصار: ${radiusFormatted.value} ${radiusFormatted.unit}`}
+                      </p>
+
+                      {/* 2. Concise Status Phrase */}
+                      {statusStr && (
+                        <p className="text-[13px] font-bold text-[#D1FAE5] mt-[4px] text-start truncate">
+                          {statusStr}
+                        </p>
+                      )}
+
+                      {/* Prominent Pass-Through Snooze Button */}
+                      <button
+                        type="button"
+                        onClick={() => handleSnoozePassThroughItem(item)}
+                        className="w-full mt-[8px] py-[10px] px-[10px] rounded-[14px] bg-[#78350F] hover:bg-[#92400E] border-[1.5px] border-[#F59E0B] text-[#FEF3C7] text-[13.5px] font-bold cursor-pointer active:scale-95 transition-transform flex items-center justify-center truncate"
+                      >
+                        {isEn ? '⏱ Not Now (5m Snooze)' : '⏱ الان نه (۵ دقیقه)'}
+                      </button>
+
+                      {/* 3. 4 Concise Buttons (قطع صدا، توقف، مسیریابی، ویرایش) */}
+                      <div className="grid grid-cols-4 gap-[5px] mt-[6px]">
+                        <button
+                          type="button"
+                          onClick={() => handleToggleMuteItem(item)}
+                          className="py-[10px] px-[4px] rounded-[14px] bg-[#451A03] hover:bg-[#5E2505] border-[1.2px] border-[#F59E0B] text-[#FDE68A] text-[12px] font-bold cursor-pointer active:scale-95 transition-transform flex items-center justify-center truncate"
+                        >
+                          {item.isAudioMuted
+                            ? isEn
+                              ? '🔊 Unmute'
+                              : '🔊 وصل صدا'
+                            : isEn
+                            ? '🔇 Mute'
+                            : '🔇 قطع صدا'}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleStopItemOperation(item)}
+                          className="py-[10px] px-[4px] rounded-[14px] bg-[#10B981] hover:bg-[#059669] text-[#022C22] text-[12px] font-bold cursor-pointer active:scale-95 transition-transform flex items-center justify-center truncate"
+                        >
+                          {isEn ? '⏹ Stop' : '⏹ توقف'}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleDirectionsItem(item)}
+                          className="py-[10px] px-[4px] rounded-[14px] bg-[#0C4A6E] hover:bg-[#075985] border-[1.2px] border-[#38BDF8] text-[#E0F2FE] text-[12px] font-bold cursor-pointer active:scale-95 transition-transform flex items-center justify-center truncate"
+                        >
+                          {isEn ? '🧭 Directions' : '🧭 مسیریابی'}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleEditItem(item)}
+                          className="py-[10px] px-[4px] rounded-[14px] bg-[#052E28] hover:bg-[#073D35] border-[1.2px] border-[#14B8A6] text-[#5EEAD4] text-[12px] font-bold cursor-pointer active:scale-95 transition-transform flex items-center justify-center truncate"
+                        >
+                          {isEn ? '✎ Edit' : '✎ ویرایش'}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </motion.div>
+          )}
+        </motion.div>
       )}
     </AnimatePresence>
     </>
