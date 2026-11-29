@@ -25,3 +25,6 @@ dev-dist/
 .aistudio/**
 public/assets/aistudio/
 **/.tempmediaStorage/
+*base64*.txt
+yaad-keystore*
+yaad-release*
