@@ -2137,7 +2137,8 @@ class NotificationDismissReceiver : BroadcastReceiver() {
         cancelAllRelatedNotifications(context, storage, notificationManager, intExtra, reminderId)
 
         val actionTimeMs = System.currentTimeMillis()
-        val snoozedUntilMs = actionTimeMs + 15L * 60L * 1000L
+        val snoozeMinutes = intent.getIntExtra("yaad_snooze_minutes", 15).coerceIn(5, 120)
+        val snoozedUntilMs = actionTimeMs + snoozeMinutes.toLong() * 60L * 1000L
 
         val dataJson = JSObject()
         val results = RemoteInput.getResultsFromIntent(intent)
@@ -2149,6 +2150,7 @@ class NotificationDismissReceiver : BroadcastReceiver() {
         dataJson.put("actionTimestamp", actionTimeMs)
         if (actionId == "snooze") {
             dataJson.put("snoozedUntil", snoozedUntilMs)
+            dataJson.put("snoozeMinutes", snoozeMinutes)
         }
         if (requestJson != null) {
             dataJson.put("notification", requestJson)
@@ -6174,6 +6176,7 @@ class YaadAlarmPopupActivity : Activity() {
     private var isGeofencePopup: Boolean = false
     private var isSub10mArrival: Boolean = false
     private var selectedGeofenceSnoozeMinutes: Int = 5
+    private var selectedTimedSnoozeMinutes: Int = 5
     private var geofenceItemId: String = ""
     private var reminderId: String = ""
     private var targetLatitude: Double = Double.NaN
@@ -7105,6 +7108,7 @@ class YaadAlarmPopupActivity : Activity() {
         isGeofencePopup = extraObj?.optBoolean("geofence", false) == true
         isSub10mArrival = extraObj?.optBoolean("sub10m", false) == true
         selectedGeofenceSnoozeMinutes = 5
+        selectedTimedSnoozeMinutes = 5
         geofenceItemId = extraObj?.optString("geofenceItemId", "") ?: ""
         reminderId = extraObj?.optString("reminderId", "") ?: ""
         val initialDistance = extraObj?.optInt("distance", 0) ?: 0
@@ -7642,9 +7646,9 @@ class YaadAlarmPopupActivity : Activity() {
             snoozeMinusBtn = buildActionButton(
                 text = "−",
                 bgColor = Color.parseColor("#451A03"),
-                borderColor = Color.parseColor("#F59E0B"),
-                textColor = Color.parseColor("#FEF3C7"),
-                strokeDp = 1.5f
+                borderColor = Color.parseColor("#B45309"),
+                textColor = Color.parseColor("#FDE68A"),
+                strokeDp = 1.2f
             ) {
                 if (cardSnoozeMinutes > 5) {
                     cardSnoozeMinutes = (cardSnoozeMinutes - 5).coerceAtLeast(5)
@@ -7660,9 +7664,9 @@ class YaadAlarmPopupActivity : Activity() {
             passThroughSnoozeBtn = buildActionButton(
                 text = formatGeofenceSnoozeLabel(cardSnoozeMinutes),
                 bgColor = Color.parseColor("#78350F"),
-                borderColor = Color.parseColor("#F59E0B"),
+                borderColor = Color.parseColor("#CBD5E1"),
                 textColor = Color.parseColor("#FEF3C7"),
-                strokeDp = 1.5f
+                strokeDp = 2.0f
             ) {
                 YaadGeofenceService.setGeofenceItemMinimizedState(this, itemId, false, notifyWebView = true)
                 YaadGeofenceService.snoozeGeofenceItemForPassingThrough(this, itemId, cardSnoozeMinutes * 60_000L, itemNotifId)
@@ -7679,9 +7683,9 @@ class YaadAlarmPopupActivity : Activity() {
             snoozePlusBtn = buildActionButton(
                 text = "+",
                 bgColor = Color.parseColor("#451A03"),
-                borderColor = Color.parseColor("#F59E0B"),
-                textColor = Color.parseColor("#FEF3C7"),
-                strokeDp = 1.5f
+                borderColor = Color.parseColor("#B45309"),
+                textColor = Color.parseColor("#FDE68A"),
+                strokeDp = 1.2f
             ) {
                 if (cardSnoozeMinutes < 120) {
                     cardSnoozeMinutes = (cardSnoozeMinutes + 5).coerceAtMost(120)
@@ -8042,9 +8046,9 @@ class YaadAlarmPopupActivity : Activity() {
         snoozeMinusBtn = buildActionButton(
             text = "−",
             bgColor = Color.parseColor("#451A03"),
-            borderColor = Color.parseColor("#F59E0B"),
-            textColor = Color.parseColor("#FEF3C7"),
-            strokeDp = 1.6f
+            borderColor = Color.parseColor("#B45309"),
+            textColor = Color.parseColor("#FDE68A"),
+            strokeDp = 1.2f
         ) {
             if (selectedGeofenceSnoozeMinutes > 5) {
                 selectedGeofenceSnoozeMinutes = (selectedGeofenceSnoozeMinutes - 5).coerceAtLeast(5)
@@ -8060,9 +8064,9 @@ class YaadAlarmPopupActivity : Activity() {
         passThroughSnoozeBtn = buildActionButton(
             text = formatGeofenceSnoozeLabel(selectedGeofenceSnoozeMinutes),
             bgColor = Color.parseColor("#78350F"),
-            borderColor = Color.parseColor("#F59E0B"),
+            borderColor = Color.parseColor("#CBD5E1"),
             textColor = Color.parseColor("#FEF3C7"),
-            strokeDp = 1.6f
+            strokeDp = 2.0f
         ) {
             performSnoozeGeofenceAction(selectedGeofenceSnoozeMinutes)
         }
@@ -8073,9 +8077,9 @@ class YaadAlarmPopupActivity : Activity() {
         snoozePlusBtn = buildActionButton(
             text = "+",
             bgColor = Color.parseColor("#451A03"),
-            borderColor = Color.parseColor("#F59E0B"),
-            textColor = Color.parseColor("#FEF3C7"),
-            strokeDp = 1.6f
+            borderColor = Color.parseColor("#B45309"),
+            textColor = Color.parseColor("#FDE68A"),
+            strokeDp = 1.2f
         ) {
             if (selectedGeofenceSnoozeMinutes < 120) {
                 selectedGeofenceSnoozeMinutes = (selectedGeofenceSnoozeMinutes + 5).coerceAtMost(120)
@@ -8415,7 +8419,7 @@ class YaadAlarmPopupActivity : Activity() {
                 itemCard.addView(itemBodyTv)
             }
 
-            // Per-item quick buttons: Done, +15m, Edit
+            // Per-item quick buttons: Done & Edit row + Snooze (+/- 5m steps, default 5m) row
             val itemBtnRow = LinearLayout(this)
             itemBtnRow.orientation = LinearLayout.HORIZONTAL
             itemBtnRow.gravity = Gravity.CENTER
@@ -8447,27 +8451,6 @@ class YaadAlarmPopupActivity : Activity() {
             itemDoneBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             itemDoneBtn.setPadding(dp(8f), dp(9f), dp(8f), dp(9f))
 
-            val itemSnoozeBtn = buildActionButton(
-                text = if (isPersian) "⏱ +۱۵ دقیقه" else "⏱ +15m",
-                bgColor = palette.secondaryBtnBg,
-                borderColor = palette.secondaryBtnBorder,
-                textColor = palette.secondaryBtnText,
-                strokeDp = 1.1f
-            ) {
-                dispatchBackgroundActionForSpecificNotification(itemNotifId, itemJson.toString(), "snooze")
-                activeBundledTimedReminders.remove(itemNotifId)
-                if (activeBundledTimedReminders.isEmpty()) {
-                    countDownTimer?.cancel()
-                    releaseScreenWakeLock()
-                    finish()
-                    overridePendingTransition(0, 0)
-                } else {
-                    buildBundledTimedRemindersUI(palette)
-                }
-            }
-            itemSnoozeBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-            itemSnoozeBtn.setPadding(dp(8f), dp(9f), dp(8f), dp(9f))
-
             val itemEditBtn = buildActionButton(
                 text = if (isPersian) "✎ ویرایش" else "✎ Edit",
                 bgColor = palette.editBtnBg,
@@ -8487,13 +8470,100 @@ class YaadAlarmPopupActivity : Activity() {
 
             val m = dp(3f)
             (itemDoneBtn.layoutParams as LinearLayout.LayoutParams).setMargins(m, 0, m, 0)
-            (itemSnoozeBtn.layoutParams as LinearLayout.LayoutParams).setMargins(m, 0, m, 0)
             (itemEditBtn.layoutParams as LinearLayout.LayoutParams).setMargins(m, 0, m, 0)
 
             itemBtnRow.addView(itemDoneBtn)
-            itemBtnRow.addView(itemSnoozeBtn)
             itemBtnRow.addView(itemEditBtn)
             itemCard.addView(itemBtnRow)
+
+            // Per-item Snooze row with - / + 5-minute stepper (default 5m)
+            var itemSnoozeMinutes = 5
+            val itemSnoozeRow = LinearLayout(this)
+            itemSnoozeRow.orientation = LinearLayout.HORIZONTAL
+            itemSnoozeRow.layoutDirection = View.LAYOUT_DIRECTION_LTR
+            itemSnoozeRow.gravity = Gravity.CENTER_VERTICAL
+            val itemSnoozeRowLp = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+            itemSnoozeRowLp.topMargin = dp(6f)
+            itemSnoozeRow.layoutParams = itemSnoozeRowLp
+
+            lateinit var itemSnoozeBtn: TextView
+            lateinit var itemSnoozeMinusBtn: TextView
+            lateinit var itemSnoozePlusBtn: TextView
+
+            fun updateItemSnoozeUI() {
+                itemSnoozeBtn.text = formatTimedSnoozeLabel(itemSnoozeMinutes)
+                itemSnoozeMinusBtn.isEnabled = itemSnoozeMinutes > 5
+                itemSnoozeMinusBtn.alpha = if (itemSnoozeMinutes <= 5) 0.4f else 1f
+                itemSnoozePlusBtn.isEnabled = itemSnoozeMinutes < 120
+                itemSnoozePlusBtn.alpha = if (itemSnoozeMinutes >= 120) 0.4f else 1f
+            }
+
+            itemSnoozeMinusBtn = buildActionButton(
+                text = "−",
+                bgColor = palette.secondaryBtnBg,
+                borderColor = palette.secondaryBtnBorder,
+                textColor = palette.secondaryBtnText,
+                strokeDp = 1.1f
+            ) {
+                if (itemSnoozeMinutes > 5) {
+                    itemSnoozeMinutes = (itemSnoozeMinutes - 5).coerceAtLeast(5)
+                    updateItemSnoozeUI()
+                }
+            }
+            itemSnoozeMinusBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            itemSnoozeMinusBtn.setPadding(0, dp(8f), 0, dp(8f))
+            val itemMinusLp = LinearLayout.LayoutParams(dp(38f), ViewGroup.LayoutParams.WRAP_CONTENT)
+            itemMinusLp.setMargins(m, 0, dp(4f), 0)
+            itemSnoozeMinusBtn.layoutParams = itemMinusLp
+
+            itemSnoozeBtn = buildActionButton(
+                text = formatTimedSnoozeLabel(itemSnoozeMinutes),
+                bgColor = palette.secondaryBtnBg,
+                borderColor = Color.parseColor("#CBD5E1"),
+                textColor = palette.secondaryBtnText,
+                strokeDp = 2.0f
+            ) {
+                dispatchBackgroundActionForSpecificNotification(itemNotifId, itemJson.toString(), "snooze", itemSnoozeMinutes)
+                activeBundledTimedReminders.remove(itemNotifId)
+                if (activeBundledTimedReminders.isEmpty()) {
+                    countDownTimer?.cancel()
+                    releaseScreenWakeLock()
+                    finish()
+                    overridePendingTransition(0, 0)
+                } else {
+                    buildBundledTimedRemindersUI(palette)
+                }
+            }
+            itemSnoozeBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            itemSnoozeBtn.setPadding(dp(8f), dp(9f), dp(8f), dp(9f))
+            itemSnoozeBtn.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+
+            itemSnoozePlusBtn = buildActionButton(
+                text = "+",
+                bgColor = palette.secondaryBtnBg,
+                borderColor = palette.secondaryBtnBorder,
+                textColor = palette.secondaryBtnText,
+                strokeDp = 1.1f
+            ) {
+                if (itemSnoozeMinutes < 120) {
+                    itemSnoozeMinutes = (itemSnoozeMinutes + 5).coerceAtMost(120)
+                    updateItemSnoozeUI()
+                }
+            }
+            itemSnoozePlusBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            itemSnoozePlusBtn.setPadding(0, dp(8f), 0, dp(8f))
+            val itemPlusLp = LinearLayout.LayoutParams(dp(38f), ViewGroup.LayoutParams.WRAP_CONTENT)
+            itemPlusLp.setMargins(dp(4f), 0, m, 0)
+            itemSnoozePlusBtn.layoutParams = itemPlusLp
+
+            updateItemSnoozeUI()
+            itemSnoozeRow.addView(itemSnoozeMinusBtn)
+            itemSnoozeRow.addView(itemSnoozeBtn)
+            itemSnoozeRow.addView(itemSnoozePlusBtn)
+            itemCard.addView(itemSnoozeRow)
 
             listLinear.addView(itemCard)
         }
@@ -8501,7 +8571,7 @@ class YaadAlarmPopupActivity : Activity() {
         scrollView.addView(listLinear)
         content.addView(scrollView)
 
-        // Master Batch Actions at bottom: Done All & Snooze All 15m
+        // Master Batch Actions at bottom: Done All & Snooze All (+/- 5m steps, default 5m)
         val doneAllBtn = buildActionButton(
             text = if (isPersian) "✓ انجام همه (\$countText مورد)" else "✓ Complete All (\$countText)",
             bgColor = palette.doneBtnBg,
@@ -8528,31 +8598,91 @@ class YaadAlarmPopupActivity : Activity() {
         doneAllBtn.layoutParams = doneAllLp
         content.addView(doneAllBtn)
 
-        val snoozeAllBtn = buildActionButton(
-            text = if (isPersian) "⏱ تعویق همه به مدت ۱۵ دقیقه" else "⏱ Snooze All 15m",
+        var batchSnoozeMinutes = 5
+        val snoozeAllRow = LinearLayout(this)
+        snoozeAllRow.orientation = LinearLayout.HORIZONTAL
+        snoozeAllRow.layoutDirection = View.LAYOUT_DIRECTION_LTR
+        snoozeAllRow.gravity = Gravity.CENTER_VERTICAL
+        val snoozeAllLp = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        snoozeAllLp.topMargin = dp(8f)
+        snoozeAllRow.layoutParams = snoozeAllLp
+
+        lateinit var snoozeAllBtn: TextView
+        lateinit var batchMinusBtn: TextView
+        lateinit var batchPlusBtn: TextView
+
+        fun updateBatchSnoozeUI() {
+            snoozeAllBtn.text = formatBundledBatchSnoozeLabel(batchSnoozeMinutes)
+            batchMinusBtn.isEnabled = batchSnoozeMinutes > 5
+            batchMinusBtn.alpha = if (batchSnoozeMinutes <= 5) 0.4f else 1f
+            batchPlusBtn.isEnabled = batchSnoozeMinutes < 120
+            batchPlusBtn.alpha = if (batchSnoozeMinutes >= 120) 0.4f else 1f
+        }
+
+        batchMinusBtn = buildActionButton(
+            text = "−",
             bgColor = palette.secondaryBtnBg,
             borderColor = palette.secondaryBtnBorder,
             textColor = palette.secondaryBtnText,
             strokeDp = 1.2f
         ) {
+            if (batchSnoozeMinutes > 5) {
+                batchSnoozeMinutes = (batchSnoozeMinutes - 5).coerceAtLeast(5)
+                updateBatchSnoozeUI()
+            }
+        }
+        batchMinusBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+        batchMinusBtn.setPadding(0, dp(10f), 0, dp(10f))
+        val batchMinusLp = LinearLayout.LayoutParams(dp(42f), ViewGroup.LayoutParams.WRAP_CONTENT)
+        batchMinusLp.setMargins(0, 0, dp(5f), 0)
+        batchMinusBtn.layoutParams = batchMinusLp
+
+        snoozeAllBtn = buildActionButton(
+            text = formatBundledBatchSnoozeLabel(batchSnoozeMinutes),
+            bgColor = palette.secondaryBtnBg,
+            borderColor = Color.parseColor("#CBD5E1"),
+            textColor = palette.secondaryBtnText,
+            strokeDp = 2.0f
+        ) {
             countDownTimer?.cancel()
             releaseScreenWakeLock()
             for ((itemNotifId, itemJson) in items) {
-                dispatchBackgroundActionForSpecificNotification(itemNotifId, itemJson.toString(), "snooze")
+                dispatchBackgroundActionForSpecificNotification(itemNotifId, itemJson.toString(), "snooze", batchSnoozeMinutes)
             }
             activeBundledTimedReminders.clear()
             finish()
             overridePendingTransition(0, 0)
         }
         snoozeAllBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-        snoozeAllBtn.setPadding(dp(12f), dp(11f), dp(12f), dp(11f))
-        val snoozeAllLp = LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT
-        )
-        snoozeAllLp.topMargin = dp(8f)
-        snoozeAllBtn.layoutParams = snoozeAllLp
-        content.addView(snoozeAllBtn)
+        snoozeAllBtn.setPadding(dp(10f), dp(11f), dp(10f), dp(11f))
+        snoozeAllBtn.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+
+        batchPlusBtn = buildActionButton(
+            text = "+",
+            bgColor = palette.secondaryBtnBg,
+            borderColor = palette.secondaryBtnBorder,
+            textColor = palette.secondaryBtnText,
+            strokeDp = 1.2f
+        ) {
+            if (batchSnoozeMinutes < 120) {
+                batchSnoozeMinutes = (batchSnoozeMinutes + 5).coerceAtMost(120)
+                updateBatchSnoozeUI()
+            }
+        }
+        batchPlusBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+        batchPlusBtn.setPadding(0, dp(10f), 0, dp(10f))
+        val batchPlusLp = LinearLayout.LayoutParams(dp(42f), ViewGroup.LayoutParams.WRAP_CONTENT)
+        batchPlusLp.setMargins(dp(5f), 0, 0, 0)
+        batchPlusBtn.layoutParams = batchPlusLp
+
+        updateBatchSnoozeUI()
+        snoozeAllRow.addView(batchMinusBtn)
+        snoozeAllRow.addView(snoozeAllBtn)
+        snoozeAllRow.addView(batchPlusBtn)
+        content.addView(snoozeAllRow)
 
         cardContainer.addView(content)
         root.addView(cardContainer)
@@ -8562,12 +8692,16 @@ class YaadAlarmPopupActivity : Activity() {
     private fun dispatchBackgroundActionForSpecificNotification(
         targetNotifId: Int,
         targetSourceJson: String?,
-        actionId: String
+        actionId: String,
+        snoozeMinutes: Int = 5
     ) {
         try {
             val broadcastIntent = Intent(this, NotificationDismissReceiver::class.java)
             broadcastIntent.putExtra(LocalNotificationManager.NOTIFICATION_INTENT_KEY, targetNotifId)
             broadcastIntent.putExtra(LocalNotificationManager.ACTION_INTENT_KEY, actionId)
+            if (actionId == "snooze") {
+                broadcastIntent.putExtra("yaad_snooze_minutes", snoozeMinutes.coerceIn(5, 120))
+            }
             if (targetSourceJson != null) {
                 broadcastIntent.putExtra(LocalNotificationManager.NOTIFICATION_OBJ_INTENT_KEY, targetSourceJson)
             }
@@ -8774,27 +8908,84 @@ class YaadAlarmPopupActivity : Activity() {
         doneBtn.layoutParams = doneLp
         content.addView(doneBtn)
 
-        // Secondary Row: Snooze 15m (⏱ تعویق ۱۵ دقیقه) + Edit (✎ ویرایش)
-        val actionsRow = LinearLayout(this)
-        actionsRow.orientation = LinearLayout.HORIZONTAL
-        actionsRow.gravity = Gravity.CENTER
-        val actionsParams = LinearLayout.LayoutParams(
+        // Secondary Row 1: Snooze (+/- 5m steps, default 5m)
+        val snoozeRow = LinearLayout(this)
+        snoozeRow.orientation = LinearLayout.HORIZONTAL
+        snoozeRow.layoutDirection = View.LAYOUT_DIRECTION_LTR
+        snoozeRow.gravity = Gravity.CENTER_VERTICAL
+        val snoozeRowParams = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT
         )
-        actionsParams.topMargin = dp(10f)
-        actionsRow.layoutParams = actionsParams
+        snoozeRowParams.topMargin = dp(10f)
+        snoozeRow.layoutParams = snoozeRowParams
 
-        val snoozeBtn = buildActionButton(
-            text = if (isPersian) "⏱ تعویق ۱۵ دقیقه" else "⏱ Snooze 15m",
+        lateinit var snoozeBtn: TextView
+        lateinit var timedMinusBtn: TextView
+        lateinit var timedPlusBtn: TextView
+
+        fun updateTimedSnoozeUI() {
+            snoozeBtn.text = formatTimedSnoozeLabel(selectedTimedSnoozeMinutes)
+            timedMinusBtn.isEnabled = selectedTimedSnoozeMinutes > 5
+            timedMinusBtn.alpha = if (selectedTimedSnoozeMinutes <= 5) 0.4f else 1f
+            timedPlusBtn.isEnabled = selectedTimedSnoozeMinutes < 120
+            timedPlusBtn.alpha = if (selectedTimedSnoozeMinutes >= 120) 0.4f else 1f
+        }
+
+        timedMinusBtn = buildActionButton(
+            text = "−",
             bgColor = palette.secondaryBtnBg,
             borderColor = palette.secondaryBtnBorder,
             textColor = palette.secondaryBtnText,
             strokeDp = 1.2f
         ) {
-            performBackgroundAction("snooze")
+            if (selectedTimedSnoozeMinutes > 5) {
+                selectedTimedSnoozeMinutes = (selectedTimedSnoozeMinutes - 5).coerceAtLeast(5)
+                updateTimedSnoozeUI()
+            }
         }
+        timedMinusBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+        timedMinusBtn.setPadding(0, dp(10f), 0, dp(10f))
+        val timedMinusLp = LinearLayout.LayoutParams(dp(44f), ViewGroup.LayoutParams.WRAP_CONTENT)
+        timedMinusLp.setMargins(0, 0, dp(6f), 0)
+        timedMinusBtn.layoutParams = timedMinusLp
 
+        snoozeBtn = buildActionButton(
+            text = formatTimedSnoozeLabel(selectedTimedSnoozeMinutes),
+            bgColor = palette.secondaryBtnBg,
+            borderColor = Color.parseColor("#CBD5E1"),
+            textColor = palette.secondaryBtnText,
+            strokeDp = 2.0f
+        ) {
+            performBackgroundAction("snooze", selectedTimedSnoozeMinutes)
+        }
+        snoozeBtn.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+
+        timedPlusBtn = buildActionButton(
+            text = "+",
+            bgColor = palette.secondaryBtnBg,
+            borderColor = palette.secondaryBtnBorder,
+            textColor = palette.secondaryBtnText,
+            strokeDp = 1.2f
+        ) {
+            if (selectedTimedSnoozeMinutes < 120) {
+                selectedTimedSnoozeMinutes = (selectedTimedSnoozeMinutes + 5).coerceAtMost(120)
+                updateTimedSnoozeUI()
+            }
+        }
+        timedPlusBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+        timedPlusBtn.setPadding(0, dp(10f), 0, dp(10f))
+        val timedPlusLp = LinearLayout.LayoutParams(dp(44f), ViewGroup.LayoutParams.WRAP_CONTENT)
+        timedPlusLp.setMargins(dp(6f), 0, 0, 0)
+        timedPlusBtn.layoutParams = timedPlusLp
+
+        updateTimedSnoozeUI()
+        snoozeRow.addView(timedMinusBtn)
+        snoozeRow.addView(snoozeBtn)
+        snoozeRow.addView(timedPlusBtn)
+        content.addView(snoozeRow)
+
+        // Secondary Row 2: Edit (✎ ویرایش)
         val editBtn = buildActionButton(
             text = if (isPersian) "✎ ویرایش" else "✎ Edit",
             bgColor = palette.editBtnBg,
@@ -8804,14 +8995,13 @@ class YaadAlarmPopupActivity : Activity() {
         ) {
             performEditAction()
         }
-
-        val btnMargin = dp(4f)
-        (snoozeBtn.layoutParams as LinearLayout.LayoutParams).setMargins(btnMargin, 0, btnMargin, 0)
-        (editBtn.layoutParams as LinearLayout.LayoutParams).setMargins(btnMargin, 0, btnMargin, 0)
-
-        actionsRow.addView(snoozeBtn)
-        actionsRow.addView(editBtn)
-        content.addView(actionsRow)
+        val editParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        editParams.topMargin = dp(8f)
+        editBtn.layoutParams = editParams
+        content.addView(editBtn)
 
         cardContainer.addView(content)
         root.addView(cardContainer)
@@ -9284,6 +9474,24 @@ class YaadAlarmPopupActivity : Activity() {
         }
     }
 
+    private fun formatTimedSnoozeLabel(minutes: Int): String {
+        val safeMins = minutes.coerceIn(5, 120)
+        return if (isPersian) {
+            "⏱ تعویق \${toPersianDigits(safeMins.toString())} دقیقه"
+        } else {
+            "⏱ Snooze \${safeMins}m"
+        }
+    }
+
+    private fun formatBundledBatchSnoozeLabel(minutes: Int): String {
+        val safeMins = minutes.coerceIn(5, 120)
+        return if (isPersian) {
+            "⏱ تعویق همه (\${toPersianDigits(safeMins.toString())} دقیقه)"
+        } else {
+            "⏱ Snooze All \${safeMins}m"
+        }
+    }
+
     private fun performSnoozeGeofenceAction(snoozeMinutes: Int = selectedGeofenceSnoozeMinutes) {
         val safeDurationMs = snoozeMinutes.coerceIn(5, 120) * 60_000L
         isMinimizedToFloatingBubble = false
@@ -9306,7 +9514,7 @@ class YaadAlarmPopupActivity : Activity() {
         overridePendingTransition(0, 0)
     }
 
-    private fun performBackgroundAction(actionId: String) {
+    private fun performBackgroundAction(actionId: String, snoozeMinutes: Int = 5) {
         countDownTimer?.cancel()
         stopPulseAnimators()
         releaseScreenWakeLock()
@@ -9331,6 +9539,9 @@ class YaadAlarmPopupActivity : Activity() {
             val broadcastIntent = Intent(this, NotificationDismissReceiver::class.java)
             broadcastIntent.putExtra(LocalNotificationManager.NOTIFICATION_INTENT_KEY, notificationId)
             broadcastIntent.putExtra(LocalNotificationManager.ACTION_INTENT_KEY, actionId)
+            if (actionId == "snooze") {
+                broadcastIntent.putExtra("yaad_snooze_minutes", snoozeMinutes.coerceIn(5, 120))
+            }
             if (sourceJson != null) {
                 broadcastIntent.putExtra(LocalNotificationManager.NOTIFICATION_OBJ_INTENT_KEY, sourceJson)
             }

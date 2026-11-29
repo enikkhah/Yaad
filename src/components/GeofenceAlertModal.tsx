@@ -697,7 +697,7 @@ export const GeofenceAlertModal: React.FC<GeofenceAlertModalProps> = ({
                           stepSnoozeMinutes(primaryItem.targetId, -5);
                         }}
                         aria-label={isEn ? 'Decrease snooze by 5 minutes' : 'کاهش ۵ دقیقه‌ای اسنوز'}
-                        className={`w-[42px] shrink-0 py-[10px] rounded-[14px] bg-[#451A03] border-[1.6px] border-[#F59E0B] text-[#FEF3C7] text-[17px] font-black leading-none flex items-center justify-center transition-transform ${
+                        className={`w-[42px] shrink-0 py-[10px] rounded-[14px] bg-[#451A03] border-[1.2px] border-[#F59E0B]/65 text-[#FDE68A] text-[17px] font-black leading-none flex items-center justify-center transition-transform ${
                           mins <= 5
                             ? 'opacity-40 cursor-not-allowed'
                             : 'hover:bg-[#5E2505] cursor-pointer active:scale-95'
@@ -709,7 +709,7 @@ export const GeofenceAlertModal: React.FC<GeofenceAlertModalProps> = ({
                         type="button"
                         onClick={() => handleSnoozePassThroughItem(primaryItem)}
                         dir={isEn ? 'ltr' : 'rtl'}
-                        className="flex-1 min-w-0 py-[10px] px-[8px] rounded-[14px] bg-[#78350F] hover:bg-[#92400E] border-[1.6px] border-[#F59E0B] text-[#FEF3C7] text-[13.5px] font-bold cursor-pointer active:scale-95 transition-transform flex items-center justify-center truncate"
+                        className="flex-1 min-w-0 py-[10px] px-[8px] rounded-[14px] bg-[#78350F] hover:bg-[#92400E] border-[2px] border-[#CBD5E1] shadow-[0_0_0_1px_rgba(203,213,225,0.28)] text-[#FEF3C7] text-[13.5px] font-bold cursor-pointer active:scale-95 transition-transform flex items-center justify-center truncate"
                       >
                         {isEn
                           ? `⏱ Not Now (${mins}m Snooze)`
@@ -723,7 +723,7 @@ export const GeofenceAlertModal: React.FC<GeofenceAlertModalProps> = ({
                           stepSnoozeMinutes(primaryItem.targetId, 5);
                         }}
                         aria-label={isEn ? 'Increase snooze by 5 minutes' : 'افزایش ۵ دقیقه‌ای اسنوز'}
-                        className={`w-[42px] shrink-0 py-[10px] rounded-[14px] bg-[#451A03] border-[1.6px] border-[#F59E0B] text-[#FEF3C7] text-[17px] font-black leading-none flex items-center justify-center transition-transform ${
+                        className={`w-[42px] shrink-0 py-[10px] rounded-[14px] bg-[#451A03] border-[1.2px] border-[#F59E0B]/65 text-[#FDE68A] text-[17px] font-black leading-none flex items-center justify-center transition-transform ${
                           mins >= 120
                             ? 'opacity-40 cursor-not-allowed'
                             : 'hover:bg-[#5E2505] cursor-pointer active:scale-95'
@@ -886,7 +886,7 @@ export const GeofenceAlertModal: React.FC<GeofenceAlertModalProps> = ({
                                 stepSnoozeMinutes(item.targetId, -5);
                               }}
                               aria-label={isEn ? 'Decrease snooze by 5 minutes' : 'کاهش ۵ دقیقه‌ای اسنوز'}
-                              className={`w-[40px] shrink-0 py-[10px] rounded-[14px] bg-[#451A03] border-[1.5px] border-[#F59E0B] text-[#FEF3C7] text-[17px] font-black leading-none flex items-center justify-center transition-transform ${
+                              className={`w-[40px] shrink-0 py-[10px] rounded-[14px] bg-[#451A03] border-[1.2px] border-[#F59E0B]/65 text-[#FDE68A] text-[17px] font-black leading-none flex items-center justify-center transition-transform ${
                                 mins <= 5
                                   ? 'opacity-40 cursor-not-allowed'
                                   : 'hover:bg-[#5E2505] cursor-pointer active:scale-95'
@@ -898,7 +898,7 @@ export const GeofenceAlertModal: React.FC<GeofenceAlertModalProps> = ({
                               type="button"
                               onClick={() => handleSnoozePassThroughItem(item)}
                               dir={isEn ? 'ltr' : 'rtl'}
-                              className="flex-1 min-w-0 py-[10px] px-[8px] rounded-[14px] bg-[#78350F] hover:bg-[#92400E] border-[1.5px] border-[#F59E0B] text-[#FEF3C7] text-[13.5px] font-bold cursor-pointer active:scale-95 transition-transform flex items-center justify-center truncate"
+                              className="flex-1 min-w-0 py-[10px] px-[8px] rounded-[14px] bg-[#78350F] hover:bg-[#92400E] border-[2px] border-[#CBD5E1] shadow-[0_0_0_1px_rgba(203,213,225,0.28)] text-[#FEF3C7] text-[13.5px] font-bold cursor-pointer active:scale-95 transition-transform flex items-center justify-center truncate"
                             >
                               {isEn
                                 ? `⏱ Not Now (${mins}m Snooze)`
@@ -912,7 +912,7 @@ export const GeofenceAlertModal: React.FC<GeofenceAlertModalProps> = ({
                                 stepSnoozeMinutes(item.targetId, 5);
                               }}
                               aria-label={isEn ? 'Increase snooze by 5 minutes' : 'افزایش ۵ دقیقه‌ای اسنوز'}
-                              className={`w-[40px] shrink-0 py-[10px] rounded-[14px] bg-[#451A03] border-[1.5px] border-[#F59E0B] text-[#FEF3C7] text-[17px] font-black leading-none flex items-center justify-center transition-transform ${
+                              className={`w-[40px] shrink-0 py-[10px] rounded-[14px] bg-[#451A03] border-[1.2px] border-[#F59E0B]/65 text-[#FDE68A] text-[17px] font-black leading-none flex items-center justify-center transition-transform ${
                                 mins >= 120
                                   ? 'opacity-40 cursor-not-allowed'
                                   : 'hover:bg-[#5E2505] cursor-pointer active:scale-95'

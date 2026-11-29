@@ -734,7 +734,11 @@ export function setupNotificationListeners(
           } catch {}
           cancelReminderNotification(reminderId).catch(() => {});
           dismissDeliveredNotifications(reminderId).catch(() => {});
-          if (onSnooze) onSnooze(reminderId, 15, snoozedUntil);
+          const snoozeMinutes =
+            typeof (action as any).snoozeMinutes === 'number' && (action as any).snoozeMinutes >= 5
+              ? (action as any).snoozeMinutes
+              : 15;
+          if (onSnooze) onSnooze(reminderId, snoozeMinutes, snoozedUntil);
         } else if (actionId === 'edit') {
           try {
             stopAlarmRinging();

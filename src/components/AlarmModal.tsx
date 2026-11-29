@@ -196,6 +196,9 @@ export const AlarmModal: React.FC<AlarmModalProps> = ({
   const [secondsLeft, setSecondsLeft] = useState<number>(60);
   const [isAudioMuted, setIsAudioMuted] = useState<boolean>(false);
   const [isMinimized, setIsMinimized] = useState<boolean>(false);
+  const [singleSnoozeMinutes, setSingleSnoozeMinutes] = useState<number>(5);
+  const [batchSnoozeMinutes, setBatchSnoozeMinutes] = useState<number>(5);
+  const [bundledItemSnoozeMap, setBundledItemSnoozeMap] = useState<Record<string, number>>({});
   const dragBoundsRef = useRef<HTMLDivElement | null>(null);
   const wasDraggedRef = useRef<boolean>(false);
   const dragResetTimerRef = useRef<number | null>(null);
@@ -220,6 +223,9 @@ export const AlarmModal: React.FC<AlarmModalProps> = ({
     setSecondsLeft(60);
     setIsAudioMuted(false);
     setIsMinimized(false);
+    setSingleSnoozeMinutes(5);
+    setBatchSnoozeMinutes(5);
+    setBundledItemSnoozeMap({});
 
     try {
       window.dispatchEvent(new CustomEvent('yaad:stop-all-microphones'));
@@ -352,7 +358,27 @@ export const AlarmModal: React.FC<AlarmModalProps> = ({
     onComplete(targetId);
   };
 
+  const getBundledItemSnoozeMinutes = (targetId: string): number => {
+    const val = bundledItemSnoozeMap[targetId];
+    return typeof val === 'number' && val >= 5 ? val : 5;
+  };
+
+  const stepBundledItemSnoozeMinutes = (targetId: string, delta: number) => {
+    setBundledItemSnoozeMap((prev) => {
+      const current = typeof prev[targetId] === 'number' && prev[targetId] >= 5 ? prev[targetId] : 5;
+      const next = Math.min(120, Math.max(5, current + delta));
+      if (next === current) return prev;
+      return { ...prev, [targetId]: next };
+    });
+  };
+
   const handlePostponeSingle = (targetId: string, minutes: number) => {
+    setBundledItemSnoozeMap((prev) => {
+      if (!(targetId in prev)) return prev;
+      const next = { ...prev };
+      delete next[targetId];
+      return next;
+    });
     if (bundledReminders.length <= 1) {
       stopAlarmRinging();
     }
@@ -664,42 +690,88 @@ export const AlarmModal: React.FC<AlarmModalProps> = ({
                           </div>
 
                           {/* Individual Item Actions */}
-                          <div className="grid grid-cols-3 gap-1.5 pt-1">
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleCompleteSingle(item.id);
-                              }}
-                              className="py-1.5 px-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs flex items-center justify-center gap-1 cursor-pointer active:scale-95 transition-all"
-                            >
-                              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                              <span className="truncate">{isEn ? 'Done' : 'انجام شد'}</span>
-                            </button>
+                          <div className="space-y-1.5 pt-1">
+                            <div className="grid grid-cols-2 gap-1.5">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleCompleteSingle(item.id);
+                                }}
+                                className="py-1.5 px-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs flex items-center justify-center gap-1 cursor-pointer active:scale-95 transition-all"
+                              >
+                                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                                <span className="truncate">{isEn ? 'Done' : 'انجام شد'}</span>
+                              </button>
 
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handlePostponeSingle(item.id, 15);
-                              }}
-                              className="py-1.5 px-2 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-200 border border-stone-700 font-bold text-xs flex items-center justify-center gap-1 cursor-pointer active:scale-95 transition-all"
-                            >
-                              <Clock className="w-3.5 h-3.5 shrink-0 text-amber-400" />
-                              <span className="truncate">{isEn ? '+15m' : '+۱۵ دقیقه'}</span>
-                            </button>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleEditItem(item);
+                                }}
+                                className="py-1.5 px-2 rounded-xl bg-stone-900 hover:bg-stone-800 text-indigo-300 border border-indigo-500/40 font-bold text-xs flex items-center justify-center gap-1 cursor-pointer active:scale-95 transition-all"
+                              >
+                                <Edit2 className="w-3.5 h-3.5 shrink-0" />
+                                <span className="truncate">{isEn ? 'Edit' : 'ویرایش'}</span>
+                              </button>
+                            </div>
 
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleEditItem(item);
-                              }}
-                              className="py-1.5 px-2 rounded-xl bg-stone-900 hover:bg-stone-800 text-indigo-300 border border-indigo-500/40 font-bold text-xs flex items-center justify-center gap-1 cursor-pointer active:scale-95 transition-all"
-                            >
-                              <Edit2 className="w-3.5 h-3.5 shrink-0" />
-                              <span className="truncate">{isEn ? 'Edit' : 'ویرایش'}</span>
-                            </button>
+                            {(() => {
+                              const itemSnoozeMins = getBundledItemSnoozeMinutes(item.id);
+                              return (
+                                <div className="w-full flex items-stretch gap-1.5" dir="ltr">
+                                  <button
+                                    type="button"
+                                    disabled={itemSnoozeMins <= 5}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      stepBundledItemSnoozeMinutes(item.id, -5);
+                                    }}
+                                    aria-label={isEn ? 'Decrease snooze by 5 minutes' : 'کاهش ۵ دقیقه‌ای تعویق'}
+                                    className={`w-9 shrink-0 py-1.5 rounded-xl bg-stone-800 border border-stone-700 text-amber-300 font-black text-sm leading-none flex items-center justify-center transition-all ${
+                                      itemSnoozeMins <= 5
+                                        ? 'opacity-40 cursor-not-allowed'
+                                        : 'hover:bg-stone-700 cursor-pointer active:scale-95'
+                                    }`}
+                                  >
+                                    −
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handlePostponeSingle(item.id, itemSnoozeMins);
+                                    }}
+                                    dir={isEn ? 'ltr' : 'rtl'}
+                                    className="flex-1 min-w-0 py-1.5 px-2 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-200 border-2 border-[#CBD5E1] shadow-[0_0_0_1px_rgba(203,213,225,0.28)] font-bold text-xs flex items-center justify-center gap-1 cursor-pointer active:scale-95 transition-all"
+                                  >
+                                    <Clock className="w-3.5 h-3.5 shrink-0 text-amber-400" />
+                                    <span className="truncate">
+                                      {isEn
+                                        ? `Snooze ${itemSnoozeMins}m`
+                                        : `تعویق ${toPersianDigits(itemSnoozeMins)} دقیقه`}
+                                    </span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={itemSnoozeMins >= 120}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      stepBundledItemSnoozeMinutes(item.id, 5);
+                                    }}
+                                    aria-label={isEn ? 'Increase snooze by 5 minutes' : 'افزایش ۵ دقیقه‌ای تعویق'}
+                                    className={`w-9 shrink-0 py-1.5 rounded-xl bg-stone-800 border border-stone-700 text-amber-300 font-black text-sm leading-none flex items-center justify-center transition-all ${
+                                      itemSnoozeMins >= 120
+                                        ? 'opacity-40 cursor-not-allowed'
+                                        : 'hover:bg-stone-700 cursor-pointer active:scale-95'
+                                    }`}
+                                  >
+                                    +
+                                  </button>
+                                </div>
+                              );
+                            })()}
                           </div>
                         </div>
                       );
@@ -727,21 +799,56 @@ export const AlarmModal: React.FC<AlarmModalProps> = ({
                       </span>
                     </button>
 
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handlePostponeAllBundled(15);
-                      }}
-                      className={`w-full min-h-[44px] py-2 px-3 rounded-2xl font-bold text-xs sm:text-sm border transition-all cursor-pointer active:scale-95 flex items-center justify-center gap-1.5 ${palette.secondaryBtn}`}
-                    >
-                      <Clock className="w-4 h-4 shrink-0" />
-                      <span className="truncate">
-                        {isEn
-                          ? `Snooze All 15m (${bundledReminders.length})`
-                          : `تعویق همه به مدت ۱۵ دقیقه`}
-                      </span>
-                    </button>
+                    <div className="w-full flex items-stretch gap-1.5" dir="ltr">
+                      <button
+                        type="button"
+                        disabled={batchSnoozeMinutes <= 5}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setBatchSnoozeMinutes((prev) => Math.max(5, prev - 5));
+                        }}
+                        aria-label={isEn ? 'Decrease snooze all by 5 minutes' : 'کاهش ۵ دقیقه‌ای تعویق همه'}
+                        className={`w-11 shrink-0 min-h-[44px] rounded-2xl font-black text-base border leading-none flex items-center justify-center transition-all ${palette.secondaryBtn} ${
+                          batchSnoozeMinutes <= 5
+                            ? 'opacity-40 cursor-not-allowed'
+                            : 'cursor-pointer active:scale-95'
+                        }`}
+                      >
+                        −
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handlePostponeAllBundled(batchSnoozeMinutes);
+                        }}
+                        dir={isEn ? 'ltr' : 'rtl'}
+                        className={`flex-1 min-w-0 min-h-[44px] py-2 px-3 rounded-2xl font-bold text-xs sm:text-sm border-2 transition-all cursor-pointer active:scale-95 flex items-center justify-center gap-1.5 ${palette.secondaryBtn} !border-[#CBD5E1] shadow-[0_0_0_1px_rgba(203,213,225,0.28)]`}
+                      >
+                        <Clock className="w-4 h-4 shrink-0" />
+                        <span className="truncate">
+                          {isEn
+                            ? `Snooze All ${batchSnoozeMinutes}m (${bundledReminders.length})`
+                            : `تعویق همه (${toPersianDigits(batchSnoozeMinutes)} دقیقه)`}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={batchSnoozeMinutes >= 120}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setBatchSnoozeMinutes((prev) => Math.min(120, prev + 5));
+                        }}
+                        aria-label={isEn ? 'Increase snooze all by 5 minutes' : 'افزایش ۵ دقیقه‌ای تعویق همه'}
+                        className={`w-11 shrink-0 min-h-[44px] rounded-2xl font-black text-base border leading-none flex items-center justify-center transition-all ${palette.secondaryBtn} ${
+                          batchSnoozeMinutes >= 120
+                            ? 'opacity-40 cursor-not-allowed'
+                            : 'cursor-pointer active:scale-95'
+                        }`}
+                      >
+                        +
+                      </button>
+                    </div>
                   </div>
                 </>
               ) : (
@@ -861,33 +968,70 @@ export const AlarmModal: React.FC<AlarmModalProps> = ({
                       <span className="truncate">{isEn ? 'Done' : 'انجام شد'}</span>
                     </button>
 
-                    <div className="grid grid-cols-2 gap-2.5">
-                      {/* 2. Snooze (+15m) */}
+                    {/* 2. Snooze (+/- 5m steps, default 5m) */}
+                    <div className="w-full flex items-stretch gap-1.5" dir="ltr">
+                      <button
+                        type="button"
+                        disabled={singleSnoozeMinutes <= 5}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setSingleSnoozeMinutes((prev) => Math.max(5, prev - 5));
+                        }}
+                        aria-label={isEn ? 'Decrease snooze by 5 minutes' : 'کاهش ۵ دقیقه‌ای تعویق'}
+                        className={`w-11 shrink-0 min-h-[46px] rounded-2xl font-black text-base border leading-none flex items-center justify-center transition-all ${palette.secondaryBtn} ${
+                          singleSnoozeMinutes <= 5
+                            ? 'opacity-40 cursor-not-allowed'
+                            : 'cursor-pointer active:scale-95'
+                        }`}
+                      >
+                        −
+                      </button>
                       <button
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
-                          handlePostponeSingle(activePrimary.id, 15);
+                          handlePostponeSingle(activePrimary.id, singleSnoozeMinutes);
                         }}
-                        className={`min-h-[46px] py-2.5 px-3 rounded-2xl font-bold text-xs sm:text-sm border transition-all cursor-pointer active:scale-95 flex items-center justify-center gap-1.5 ${palette.secondaryBtn}`}
+                        dir={isEn ? 'ltr' : 'rtl'}
+                        className={`flex-1 min-w-0 min-h-[46px] py-2.5 px-3 rounded-2xl font-bold text-xs sm:text-sm border-2 transition-all cursor-pointer active:scale-95 flex items-center justify-center gap-1.5 ${palette.secondaryBtn} !border-[#CBD5E1] shadow-[0_0_0_1px_rgba(203,213,225,0.28)]`}
                       >
                         <Clock className="w-4 h-4 shrink-0" />
-                        <span className="truncate">{isEn ? 'Snooze 15m' : 'تعویق ۱۵ دقیقه'}</span>
+                        <span className="truncate">
+                          {isEn
+                            ? `Snooze ${singleSnoozeMinutes}m`
+                            : `تعویق ${toPersianDigits(singleSnoozeMinutes)} دقیقه`}
+                        </span>
                       </button>
-
-                      {/* 3. Edit Reminder (Opens Edit Form) */}
                       <button
                         type="button"
+                        disabled={singleSnoozeMinutes >= 120}
                         onClick={(e) => {
                           e.stopPropagation();
-                          handleEditItem(activePrimary);
+                          setSingleSnoozeMinutes((prev) => Math.min(120, prev + 5));
                         }}
-                        className={`min-h-[46px] py-2.5 px-3 rounded-2xl font-bold text-xs sm:text-sm border transition-all cursor-pointer active:scale-95 flex items-center justify-center gap-1.5 ${palette.editBtn}`}
+                        aria-label={isEn ? 'Increase snooze by 5 minutes' : 'افزایش ۵ دقیقه‌ای تعویق'}
+                        className={`w-11 shrink-0 min-h-[46px] rounded-2xl font-black text-base border leading-none flex items-center justify-center transition-all ${palette.secondaryBtn} ${
+                          singleSnoozeMinutes >= 120
+                            ? 'opacity-40 cursor-not-allowed'
+                            : 'cursor-pointer active:scale-95'
+                        }`}
                       >
-                        <Edit2 className="w-4 h-4 shrink-0" />
-                        <span className="truncate">{isEn ? 'Edit' : 'ویرایش'}</span>
+                        +
                       </button>
                     </div>
+
+                    {/* 3. Edit Reminder (Opens Edit Form) */}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleEditItem(activePrimary);
+                      }}
+                      className={`w-full min-h-[46px] py-2.5 px-3 rounded-2xl font-bold text-xs sm:text-sm border transition-all cursor-pointer active:scale-95 flex items-center justify-center gap-1.5 ${palette.editBtn}`}
+                    >
+                      <Edit2 className="w-4 h-4 shrink-0" />
+                      <span className="truncate">{isEn ? 'Edit' : 'ویرایش'}</span>
+                    </button>
                   </div>
                 </>
               )}
