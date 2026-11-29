@@ -134,10 +134,13 @@ interface ItemScenarioRuntimeState {
   latchedExitWarnDistMeters: number;
   inwardRateHistory: number[];
   outwardRateHistory: number[];
+  inwardClosingSpeedMps: number;
   outwardMovingSpeedMps: number;
   lastClosingDistMeters: number;
   lastClosingTimeMs: number;
   lastClosingAccMeters: number;
+  lastFixTimestampMs: number;
+  lastFixRawDistMeters: number;
 }
 
 export const GEOFENCE_PASS_THROUGH_SNOOZE_MS = 5 * 60 * 1000; // 5 minutes snooze ("الان نه (Snooze)") after which the alert process re-emits
@@ -163,8 +166,14 @@ export function getGeofenceMinimizedState(itemId?: string): boolean {
       // ignore
     }
   }
-  if (cleanId && minimizedGeofenceMap.has(cleanId)) {
-    return Boolean(minimizedGeofenceMap.get(cleanId));
+  if (cleanId) {
+    if (minimizedGeofenceMap.has(cleanId)) {
+      return Boolean(minimizedGeofenceMap.get(cleanId));
+    }
+    return Boolean(minimizedGeofenceMap.get('__global__'));
+  }
+  if (minimizedGeofenceMap.get('__global__')) {
+    return true;
   }
   for (const val of minimizedGeofenceMap.values()) {
     if (val) return true;
@@ -179,12 +188,15 @@ export function setGeofenceMinimizedState(
 ): void {
   const cleanId = (itemId || '').replace(/^(loc_|rem_)/, '');
   if (cleanId) {
+    minimizedGeofenceMap.delete('__global__');
     if (minimized) {
       minimizedGeofenceMap.set(cleanId, true);
     } else {
       minimizedGeofenceMap.delete(cleanId);
     }
-  } else if (!minimized) {
+  } else if (minimized) {
+    minimizedGeofenceMap.set('__global__', true);
+  } else {
     minimizedGeofenceMap.clear();
   }
 
@@ -280,10 +292,13 @@ function getOrCreateRuntimeState(key: string, nowMs: number = Date.now()): ItemS
       latchedExitWarnDistMeters: 0,
       inwardRateHistory: [],
       outwardRateHistory: [],
+      inwardClosingSpeedMps: 0,
       outwardMovingSpeedMps: 0,
       lastClosingDistMeters: Number.NaN,
       lastClosingTimeMs: 0,
       lastClosingAccMeters: 100,
+      lastFixTimestampMs: 0,
+      lastFixRawDistMeters: Number.NaN,
     };
     scenarioRuntimeMap.set(key, st);
   }
@@ -418,8 +433,9 @@ function updateRuntimeSpeedAndMedianEma(
   st: ItemScenarioRuntimeState,
   rawDistance: number,
   accuracy: number,
-  now: number,
-  gpsSpeedMps?: number | null
+  sampleNowMs: number,
+  gpsSpeedMps?: number | null,
+  isNewFixSample: boolean = true
 ): {
   medianDm: number;
   emaDistance: number;
@@ -428,6 +444,21 @@ function updateRuntimeSpeedAndMedianEma(
   outwardMovingSpeedMps: number;
   profile: SpeedTierProfile;
 } {
+  if (!isNewFixSample && st.rawMedianWindow.length > 0 && Number.isFinite(st.emaDistanceMeters)) {
+    const cachedMedianDm =
+      st.rawMedianWindow.length < 3
+        ? st.rawMedianWindow[st.rawMedianWindow.length - 1]
+        : [...st.rawMedianWindow].sort((a, b) => a - b)[1];
+    return {
+      medianDm: cachedMedianDm,
+      emaDistance: st.emaDistanceMeters,
+      effectiveSpeedMps: st.effectiveSpeedMps,
+      inwardClosingSpeedMps: st.inwardClosingSpeedMps,
+      outwardMovingSpeedMps: st.outwardMovingSpeedMps,
+      profile: computeSpeedTierProfile(st.effectiveSpeedMps, st.isStationaryMode),
+    };
+  }
+
   const safeAcc = Math.max(5, Math.min(100, accuracy || 15));
 
   let candSpeed = Number.NaN;
@@ -436,11 +467,11 @@ function updateRuntimeSpeedAndMedianEma(
   } else if (
     Number.isFinite(st.lastSpeedDistMeters) &&
     st.lastSpeedTimeMs > 0 &&
-    now - st.lastSpeedTimeMs >= 500 &&
+    sampleNowMs - st.lastSpeedTimeMs >= 450 &&
     safeAcc <= 55 &&
     st.lastSpeedAccMeters <= 55
   ) {
-    const dtSec = (now - st.lastSpeedTimeMs) / 1000;
+    const dtSec = (sampleNowMs - st.lastSpeedTimeMs) / 1000;
     const v = Math.abs(rawDistance - st.lastSpeedDistMeters) / dtSec;
     if (v <= 60) {
       candSpeed = v;
@@ -457,11 +488,11 @@ function updateRuntimeSpeedAndMedianEma(
   if (
     Number.isFinite(st.lastClosingDistMeters) &&
     st.lastClosingTimeMs > 0 &&
-    now - st.lastClosingTimeMs >= 500 &&
+    sampleNowMs - st.lastClosingTimeMs >= 450 &&
     safeAcc <= 55 &&
     st.lastClosingAccMeters <= 55
   ) {
-    const dtCloseSec = (now - st.lastClosingTimeMs) / 1000;
+    const dtCloseSec = (sampleNowMs - st.lastClosingTimeMs) / 1000;
     const rate = (st.lastClosingDistMeters - rawDistance) / dtCloseSec;
     if (rate >= -60 && rate <= 60) {
       rawClosingRate = rate;
@@ -485,14 +516,14 @@ function updateRuntimeSpeedAndMedianEma(
     }
   }
 
-  if (safeAcc <= 55 && (st.lastSpeedTimeMs === 0 || now - st.lastSpeedTimeMs >= 300)) {
+  if (safeAcc <= 55 && (st.lastSpeedTimeMs === 0 || sampleNowMs - st.lastSpeedTimeMs >= 300)) {
     st.lastSpeedDistMeters = rawDistance;
-    st.lastSpeedTimeMs = now;
+    st.lastSpeedTimeMs = sampleNowMs;
     st.lastSpeedAccMeters = safeAcc;
   }
-  if (safeAcc <= 55 && (st.lastClosingTimeMs === 0 || now - st.lastClosingTimeMs >= 500)) {
+  if (safeAcc <= 55 && (st.lastClosingTimeMs === 0 || sampleNowMs - st.lastClosingTimeMs >= 450)) {
     st.lastClosingDistMeters = rawDistance;
-    st.lastClosingTimeMs = now;
+    st.lastClosingTimeMs = sampleNowMs;
     st.lastClosingAccMeters = safeAcc;
   }
 
@@ -502,8 +533,8 @@ function updateRuntimeSpeedAndMedianEma(
       st.speedHistory.shift();
     }
     if (candSpeed <= 0.6) {
-      if (st.stillSinceMs === 0) st.stillSinceMs = now;
-      st.isStationaryMode = now - st.stillSinceMs >= 20_000;
+      if (st.stillSinceMs === 0) st.stillSinceMs = sampleNowMs;
+      st.isStationaryMode = sampleNowMs - st.stillSinceMs >= 20_000;
     } else if (candSpeed > 0.85) {
       st.stillSinceMs = 0;
       st.isStationaryMode = false;
@@ -538,6 +569,7 @@ function updateRuntimeSpeedAndMedianEma(
       Math.min(60, Math.min(gpsSpeedMps, rawClosingRate * 1.25))
     );
   }
+  st.inwardClosingSpeedMps = inwardClosingSpeedMps;
 
   let outwardMovingSpeedMps = 0;
   if (st.outwardRateHistory.length >= 2) {
@@ -571,13 +603,13 @@ function updateRuntimeSpeedAndMedianEma(
 
   if (!Number.isFinite(st.emaDistanceMeters) || st.emaDistanceTimeMs === 0) {
     st.emaDistanceMeters = medianDm;
-    st.emaDistanceTimeMs = now;
+    st.emaDistanceTimeMs = sampleNowMs;
     st.emaMaxMeters = medianDm;
   } else {
-    const dtMs = Math.max(0, now - st.emaDistanceTimeMs);
+    const dtMs = Math.max(0, sampleNowMs - st.emaDistanceTimeMs);
     const alpha = dtMs > 0 ? 1 - Math.exp(-dtMs / profile.emaTauMs) : 0;
     st.emaDistanceMeters = st.emaDistanceMeters + alpha * (medianDm - st.emaDistanceMeters);
-    st.emaDistanceTimeMs = now;
+    st.emaDistanceTimeMs = sampleNowMs;
   }
 
   return {
@@ -655,6 +687,7 @@ export function resetGeofenceProximityState(itemId?: string): void {
     scenarioRuntimeMap.clear();
     pausedGeofenceItemsMap.clear();
     minimizedGeofenceMap.clear();
+    lastAcceptedPosition = null;
     setSubmarineSonarMuted(false);
   } else {
     const cleanId = itemId.replace(/^(loc_|rem_)/, '');
@@ -684,6 +717,41 @@ export function resetGeofenceProximityState(itemId?: string): void {
     } catch {
       // Ignore bridge error on web
     }
+  }
+}
+
+function pruneInactiveGeofenceStates(activeCleanIds: Set<string>, enabled: boolean): void {
+  let proxModified = false;
+  const extractCleanId = (rawKey: string) =>
+    rawKey.replace(/^u10m_/, '').replace(/^(loc_|rem_)/, '');
+
+  for (const k of Array.from(scenarioRuntimeMap.keys())) {
+    if (!enabled || !activeCleanIds.has(extractCleanId(k))) {
+      scenarioRuntimeMap.delete(k);
+    }
+  }
+  for (const k of Array.from(proximityStateMap.keys())) {
+    if (!enabled || !activeCleanIds.has(extractCleanId(k))) {
+      proximityStateMap.delete(k);
+      lastTransitionTimeMap.delete(k);
+      proxModified = true;
+    }
+  }
+  for (const k of Array.from(pausedGeofenceItemsMap.keys())) {
+    if (!enabled || !activeCleanIds.has(k)) {
+      pausedGeofenceItemsMap.delete(k);
+    }
+  }
+  for (const k of Array.from(minimizedGeofenceMap.keys())) {
+    if (!enabled || activeCleanIds.size === 0 || (k !== '__global__' && !activeCleanIds.has(k))) {
+      minimizedGeofenceMap.delete(k);
+    }
+  }
+  if (!enabled || activeCleanIds.size === 0) {
+    setSubmarineSonarMuted(false);
+  }
+  if (proxModified) {
+    saveProximityStateToStorage();
   }
 }
 
@@ -1056,6 +1124,7 @@ function evaluateSingleItemScenario(params: {
   distance: number;
   accuracy: number;
   speed?: number | null;
+  fixTimestampMs?: number;
   now: number;
   isEn: boolean;
 }): EvaluatedGeofenceAlertItem | null {
@@ -1073,6 +1142,7 @@ function evaluateSingleItemScenario(params: {
     distance: rawDistance,
     accuracy,
     speed,
+    fixTimestampMs,
     now,
     isEn,
   } = params;
@@ -1080,8 +1150,25 @@ function evaluateSingleItemScenario(params: {
   const triggerOn: 'enter' | 'exit' = rawTriggerOn === 'exit' ? 'exit' : 'enter';
   const safeRadius = Math.max(20, radius || 100);
   const st = getOrCreateRuntimeState(itemKey, now);
-  const trend = recordAndAnalyzeDistanceTrend(itemKey, rawDistance, now, accuracy);
-  const speedAndEma = updateRuntimeSpeedAndMedianEma(st, rawDistance, accuracy, now, speed);
+  const hasNewFixTime = typeof fixTimestampMs === 'number' && fixTimestampMs > 0 && fixTimestampMs > st.lastFixTimestampMs;
+  const distChanged = Number.isNaN(st.lastFixRawDistMeters) || Math.abs(rawDistance - st.lastFixRawDistMeters) >= 0.5;
+  const isNewFixSample = st.lastFixTimestampMs === 0 || hasNewFixTime || distChanged;
+  const sampleClockMs = hasNewFixTime ? fixTimestampMs! : isNewFixSample ? now : st.lastFixTimestampMs;
+  if (isNewFixSample) {
+    st.lastFixTimestampMs = hasNewFixTime ? fixTimestampMs! : now;
+    st.lastFixRawDistMeters = rawDistance;
+  }
+  const trend = isNewFixSample
+    ? recordAndAnalyzeDistanceTrend(itemKey, rawDistance, sampleClockMs, accuracy)
+    : st.trend;
+  const speedAndEma = updateRuntimeSpeedAndMedianEma(
+    st,
+    rawDistance,
+    accuracy,
+    sampleClockMs,
+    speed,
+    isNewFixSample
+  );
   const distance = Math.round(
     speedAndEma.profile.isSlowOrStill ? speedAndEma.medianDm : rawDistance
   );
@@ -1961,7 +2048,7 @@ export function evaluateExitFivePercentAndGpsJitterGuard(params: {
  * across both scenarios ('enter' and 'exit') in <= 1s.
  */
 export function evaluateAllActiveGeofenceScenarios(
-  userPos: { latitude: number; longitude: number; accuracy?: number; speed?: number | null },
+  userPos: { latitude: number; longitude: number; accuracy?: number; speed?: number | null; timestamp?: number },
   reminders: Reminder[] = [],
   locations: SavedLocation[] = [],
   language: 'fa' | 'en' = 'fa',
@@ -1972,6 +2059,7 @@ export function evaluateAllActiveGeofenceScenarios(
   const activeAlerts: EvaluatedGeofenceAlertItem[] = [];
   const accuracy = userPos.accuracy && userPos.accuracy > 0 ? userPos.accuracy : 12;
   const speed = typeof userPos.speed === 'number' && Number.isFinite(userPos.speed) ? userPos.speed : null;
+  const fixTimestampMs = typeof userPos.timestamp === 'number' && userPos.timestamp > 0 ? userPos.timestamp : undefined;
 
   for (const loc of locations) {
     if (loc.deletedAt || !loc.geofence || !loc.geofence.enabled) continue;
@@ -2000,6 +2088,7 @@ export function evaluateAllActiveGeofenceScenarios(
       distance,
       accuracy,
       speed,
+      fixTimestampMs,
       now,
       isEn,
     });
@@ -2046,6 +2135,7 @@ export function evaluateAllActiveGeofenceScenarios(
       distance,
       accuracy,
       speed,
+      fixTimestampMs,
       now,
       isEn,
     });
@@ -2315,68 +2405,75 @@ export function syncGeofencesWithNativeAndroid(
   language: 'fa' | 'en' = 'fa'
 ): void {
   if (typeof window === 'undefined') return;
+
+  const isEn = language === 'en';
+  const items: Array<{
+    id: string;
+    type: 'location' | 'reminder';
+    title: string;
+    description: string;
+    latitude: number;
+    longitude: number;
+    radius: number;
+    triggerOn: 'enter' | 'exit';
+    customMessage: string;
+    playAudio: boolean;
+    cooldownMs: number;
+  }> = [];
+  const activeCleanIds = new Set<string>();
+
+  for (const loc of locations) {
+    if (loc.deletedAt || !loc.geofence || !loc.geofence.enabled) continue;
+    activeCleanIds.add(loc.id.replace(/^(loc_|rem_)/, ''));
+    items.push({
+      id: `loc_${loc.id}`,
+      type: 'location',
+      title: loc.title || (isEn ? 'Saved Location' : 'مکان ذخیره‌شده'),
+      description: loc.description || '',
+      latitude: loc.latitude,
+      longitude: loc.longitude,
+      radius: loc.geofence.radius || 100,
+      triggerOn: loc.geofence.triggerOn === 'exit' ? 'exit' : 'enter',
+      customMessage: loc.geofence.customMessage || '',
+      playAudio: loc.geofence.playAudio !== false,
+      cooldownMs: 1000,
+    });
+  }
+
+  for (const rem of reminders) {
+    if (
+      rem.deletedAt ||
+      rem.status === 'completed' ||
+      !rem.geofence ||
+      !rem.geofence.enabled ||
+      typeof rem.geofence.latitude !== 'number' ||
+      typeof rem.geofence.longitude !== 'number'
+    ) {
+      continue;
+    }
+    activeCleanIds.add(rem.id.replace(/^(loc_|rem_)/, ''));
+    items.push({
+      id: `rem_${rem.id}`,
+      type: 'reminder',
+      title: rem.geofence.locationName || rem.title || (isEn ? 'Reminder' : 'یادآور'),
+      description: rem.description || rem.title || '',
+      latitude: rem.geofence.latitude,
+      longitude: rem.geofence.longitude,
+      radius: rem.geofence.radius || 200,
+      triggerOn: rem.geofence.triggerOn === 'exit' ? 'exit' : 'enter',
+      customMessage: rem.title || '',
+      playAudio: true,
+      cooldownMs: 1000,
+    });
+  }
+
+  // Always prune deleted/disabled/completed/restored geofence runtime states on both Web and Native
+  pruneInactiveGeofenceStates(activeCleanIds, Boolean(enabled));
+
   const bridge = (window as any).YaadGeofenceBridge;
   if (!bridge || typeof bridge.syncGeofences !== 'function') return;
 
   try {
-    const isEn = language === 'en';
-    const items: Array<{
-      id: string;
-      type: 'location' | 'reminder';
-      title: string;
-      description: string;
-      latitude: number;
-      longitude: number;
-      radius: number;
-      triggerOn: 'enter' | 'exit';
-      customMessage: string;
-      playAudio: boolean;
-      cooldownMs: number;
-    }> = [];
-
-    for (const loc of locations) {
-      if (loc.deletedAt || !loc.geofence || !loc.geofence.enabled) continue;
-      items.push({
-        id: `loc_${loc.id}`,
-        type: 'location',
-        title: loc.title || (isEn ? 'Saved Location' : 'مکان ذخیره‌شده'),
-        description: loc.description || '',
-        latitude: loc.latitude,
-        longitude: loc.longitude,
-        radius: loc.geofence.radius || 100,
-        triggerOn: loc.geofence.triggerOn === 'exit' ? 'exit' : 'enter',
-        customMessage: loc.geofence.customMessage || '',
-        playAudio: loc.geofence.playAudio !== false,
-        cooldownMs: 1000,
-      });
-    }
-
-    for (const rem of reminders) {
-      if (
-        rem.deletedAt ||
-        rem.status === 'completed' ||
-        !rem.geofence ||
-        !rem.geofence.enabled ||
-        typeof rem.geofence.latitude !== 'number' ||
-        typeof rem.geofence.longitude !== 'number'
-      ) {
-        continue;
-      }
-      items.push({
-        id: `rem_${rem.id}`,
-        type: 'reminder',
-        title: rem.geofence.locationName || rem.title || (isEn ? 'Reminder' : 'یادآور'),
-        description: rem.description || rem.title || '',
-        latitude: rem.geofence.latitude,
-        longitude: rem.geofence.longitude,
-        radius: rem.geofence.radius || 200,
-        triggerOn: rem.geofence.triggerOn === 'exit' ? 'exit' : 'enter',
-        customMessage: rem.title || '',
-        playAudio: true,
-        cooldownMs: 1000,
-      });
-    }
-
     const gpsOn = typeof bridge.isLocationEnabled === 'function' ? Boolean(bridge.isLocationEnabled()) : true;
     const rawLastPos = gpsOn ? (lastAcceptedPosition || getLastKnownPosition()) : null;
     const isFreshPos =
@@ -2404,56 +2501,6 @@ export function syncGeofencesWithNativeAndroid(
   } catch {
     // Ignore bridge errors on web
   }
-}
-
-/**
- * Returns the distance and radius of the nearest active geofence.
- */
-export function getNearestActiveGeofenceDistance(
-  userPos: { latitude: number; longitude: number },
-  reminders: Reminder[] = [],
-  locations: SavedLocation[] = []
-): { distance: number; radius: number } | null {
-  let nearest: { distance: number; radius: number } | null = null;
-
-  for (const l of locations) {
-    if (l.deletedAt || !l.geofence || !l.geofence.enabled) continue;
-    const d = calculateHaversineDistance(
-      userPos.latitude,
-      userPos.longitude,
-      l.latitude,
-      l.longitude
-    );
-    const r = l.geofence.radius || 100;
-    if (!nearest || d < nearest.distance) {
-      nearest = { distance: d, radius: r };
-    }
-  }
-
-  for (const rem of reminders) {
-    if (
-      rem.deletedAt ||
-      rem.status === 'completed' ||
-      !rem.geofence ||
-      !rem.geofence.enabled ||
-      typeof rem.geofence.latitude !== 'number' ||
-      typeof rem.geofence.longitude !== 'number'
-    ) {
-      continue;
-    }
-    const d = calculateHaversineDistance(
-      userPos.latitude,
-      userPos.longitude,
-      rem.geofence.latitude,
-      rem.geofence.longitude
-    );
-    const r = rem.geofence.radius || 200;
-    if (!nearest || d < nearest.distance) {
-      nearest = { distance: d, radius: r };
-    }
-  }
-
-  return nearest;
 }
 
 /**

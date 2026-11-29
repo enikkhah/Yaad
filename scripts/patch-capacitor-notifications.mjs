@@ -11031,7 +11031,7 @@ class YaadGeofenceService : Service(), LocationListener {
                         requestImmediateCurrentLocationUpdate(force = true)
                     }
                     val nowMs = System.currentTimeMillis()
-                    val staleThresholdMs = if (USE_ZONE_DETECTOR) minOf(maxOf(currentGpsIntervalMs + 1000L, 3000L), 6000L) else 4000L
+                    val staleThresholdMs = minOf(maxOf(currentGpsIntervalMs + 1000L, 3000L), 6000L)
                     if (lastAcceptedLat.isNaN() || nowMs - lastAcceptedLocationTimeMs > staleThresholdMs) {
                         requestImmediateCurrentLocationUpdate(force = false)
                     }
@@ -11360,11 +11360,7 @@ class YaadGeofenceService : Service(), LocationListener {
         val lm = locationManager ?: return
         if (!hasLocationPermission(this)) return
         try {
-            currentGpsIntervalMs = if (USE_ZONE_DETECTOR) {
-                intervalMs.coerceIn(1000L, 20_000L)
-            } else {
-                intervalMs.coerceIn(500L, 12_000L)
-            }
+            currentGpsIntervalMs = intervalMs.coerceIn(1000L, 20_000L)
             if (isTrackingRegistered) {
                 try {
                     lm.removeUpdates(this)
@@ -11418,7 +11414,7 @@ class YaadGeofenceService : Service(), LocationListener {
             // 4. PASSIVE_PROVIDER (>= 1000ms under Zone Detector)
             try {
                 if (lm.allProviders.contains(LocationManager.PASSIVE_PROVIDER)) {
-                    val passiveIntervalMs = if (USE_ZONE_DETECTOR) 1000L else 250L
+                    val passiveIntervalMs = 1000L
                     lm.requestLocationUpdates(
                         LocationManager.PASSIVE_PROVIDER,
                         passiveIntervalMs,
@@ -11482,17 +11478,6 @@ class YaadGeofenceService : Service(), LocationListener {
                 } catch (e: Exception) {
                 }
             }
-        }
-    }
-
-    private fun updateAdaptiveLocationInterval(minDistanceToBoundaryMeters: Int, hasActiveAlert: Boolean) {
-        val desiredIntervalMs = when {
-            hasActiveAlert || minDistanceToBoundaryMeters <= 600 -> 500L
-            minDistanceToBoundaryMeters <= 2500 -> 3000L
-            else -> 10000L
-        }
-        if (desiredIntervalMs != currentGpsIntervalMs && isTrackingRegistered) {
-            startLocationUpdates(desiredIntervalMs, checkLastKnown = false, requestImmediate = false)
         }
     }
 
@@ -11782,11 +11767,7 @@ class YaadGeofenceService : Service(), LocationListener {
     }
 
     private fun evaluateLocationAgainstGeofences(location: Location, isNewFixSample: Boolean = true) {
-        if (USE_ZONE_DETECTOR) {
-            evaluateLocationAgainstGeofencesZoneDetector(location, isNewFixSample)
-        } else {
-            evaluateLocationAgainstGeofencesLegacy(location)
-        }
+        evaluateLocationAgainstGeofencesZoneDetector(location, isNewFixSample)
     }
 
     private fun evaluateLocationAgainstGeofencesZoneDetector(location: Location, isNewFixSample: Boolean) {
@@ -11794,6 +11775,7 @@ class YaadGeofenceService : Service(), LocationListener {
             val appInForeground = LocalNotificationsPlugin.isAppInForeground(this)
             val screenOffOrLocked = isScreenOffOrLocked()
             val now = System.currentTimeMillis()
+            val fixTimeMs = if (location.time > 0L) location.time else now
             val tSec = now / 1000.0
             if (isNewFixSample && location.time > lastEvaluatedFixTimeMs) {
                 lastEvaluatedFixTimeMs = location.time
@@ -11806,22 +11788,24 @@ class YaadGeofenceService : Service(), LocationListener {
                         YaadAlarmPopupActivity.dismissIfMatching(Int.MIN_VALUE)
                     }
                 }
-                val lat = location.latitude
-                val lon = location.longitude
-                val acc = location.accuracy
-                val movedMeters = if (!lastWebViewDispatchedLat.isNaN() && !lastWebViewDispatchedLon.isNaN()) {
-                    calculateHaversineMeters(lastWebViewDispatchedLat, lastWebViewDispatchedLon, lat, lon)
-                } else {
-                    Int.MAX_VALUE
-                }
-                if (now - lastWebViewDispatchedTimeMs >= 850L || movedMeters >= 2) {
-                    lastWebViewDispatchedTimeMs = now
-                    lastWebViewDispatchedLat = lat
-                    lastWebViewDispatchedLon = lon
-                    val spdJs = if (location.hasSpeed()) location.speed.toDouble().toString() else "null"
-                    LocalNotificationsPlugin.evaluateJsInWebView(
-                        "window.dispatchEvent(new CustomEvent('yaad:native-location', { detail: { latitude: \$lat, longitude: \$lon, accuracy: \$acc, speed: \$spdJs, timestamp: \$now } }));"
-                    )
+                if (isNewFixSample || lastWebViewDispatchedLat.isNaN()) {
+                    val lat = location.latitude
+                    val lon = location.longitude
+                    val acc = location.accuracy
+                    val movedMeters = if (!lastWebViewDispatchedLat.isNaN() && !lastWebViewDispatchedLon.isNaN()) {
+                        calculateHaversineMeters(lastWebViewDispatchedLat, lastWebViewDispatchedLon, lat, lon)
+                    } else {
+                        Int.MAX_VALUE
+                    }
+                    if (now - lastWebViewDispatchedTimeMs >= 850L || movedMeters >= 2) {
+                        lastWebViewDispatchedTimeMs = now
+                        lastWebViewDispatchedLat = lat
+                        lastWebViewDispatchedLon = lon
+                        val spdJs = if (location.hasSpeed()) location.speed.toDouble().toString() else "null"
+                        LocalNotificationsPlugin.evaluateJsInWebView(
+                            "window.dispatchEvent(new CustomEvent('yaad:native-location', { detail: { latitude: \$lat, longitude: \$lon, accuracy: \$acc, speed: \$spdJs, timestamp: \$fixTimeMs } }));"
+                        )
+                    }
                 }
             }
 
@@ -11832,7 +11816,6 @@ class YaadGeofenceService : Service(), LocationListener {
             if (arr.length() == 0) return
 
             val accuracyMeters = if (location.hasAccuracy() && location.accuracy > 0f) location.accuracy.toDouble() else 20.0
-            val fixTimeMs = if (location.time > 0L) location.time else now
             val editor = prefs.edit()
             var prefsModified = false
 
@@ -11935,7 +11918,8 @@ class YaadGeofenceService : Service(), LocationListener {
                         matchEnter = matchEnter,
                         matchExit = matchExit,
                         hasGpsSpeed = hasGpsSpeed,
-                        gpsSpeedMps = gpsSpeedMps
+                        gpsSpeedMps = gpsSpeedMps,
+                        fixSec = fixTimeMs / 1000.0
                     )
                     emittedEvent = res.event
                     if (res.stateDirty) {
@@ -12466,753 +12450,6 @@ class YaadGeofenceService : Service(), LocationListener {
         }
     }
 
-    private fun evaluateLocationAgainstGeofencesLegacy(location: Location) {
-        try {
-            val appInForeground = LocalNotificationsPlugin.isAppInForeground(this)
-            val screenOffOrLocked = isScreenOffOrLocked()
-            val now = System.currentTimeMillis()
-
-            // Stream live native GPS fix to WebView whenever app is in foreground for <1s in-app response
-            // Throttled to once every 850ms (or >= 2m movement) to prevent WebView JS bridge queue congestion.
-            if (appInForeground) {
-                if (!screenOffOrLocked) {
-                    cancelAllGeofenceAlertNotifications(this)
-                    if (YaadAlarmPopupActivity.isShowingGeofencePopup()) {
-                        YaadAlarmPopupActivity.dismissIfMatching(Int.MIN_VALUE)
-                    }
-                }
-                val lat = location.latitude
-                val lon = location.longitude
-                val acc = location.accuracy
-                val movedMeters = if (!lastWebViewDispatchedLat.isNaN() && !lastWebViewDispatchedLon.isNaN()) {
-                    calculateHaversineMeters(lastWebViewDispatchedLat, lastWebViewDispatchedLon, lat, lon)
-                } else {
-                    Int.MAX_VALUE
-                }
-                if (now - lastWebViewDispatchedTimeMs >= 850L || movedMeters >= 2) {
-                    lastWebViewDispatchedTimeMs = now
-                    lastWebViewDispatchedLat = lat
-                    lastWebViewDispatchedLon = lon
-                    LocalNotificationsPlugin.evaluateJsInWebView(
-                        "window.dispatchEvent(new CustomEvent('yaad:native-location', { detail: { latitude: \$lat, longitude: \$lon, accuracy: \$acc, timestamp: \$now } }));"
-                    )
-                }
-            }
-
-            val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            val isEn = prefs.getString(KEY_LANGUAGE, "fa") == "en"
-            val rawItems = prefs.getString(KEY_ITEMS_JSON, "[]") ?: "[]"
-            val arr = JSONArray(rawItems)
-            if (arr.length() == 0) return
-
-            val accuracyMeters = if (location.hasAccuracy() && location.accuracy > 0f) location.accuracy.toDouble() else 15.0
-            val editor = prefs.edit()
-            var prefsModified = false
-
-            data class NativeAlertCandidate(
-                val id: String,
-                val title: String,
-                val statusPhrase: String,
-                val eventType: String,
-                val sonarMode: String,
-                val distance: Int,
-                val radius: Int,
-                val targetDistance: Int,
-                val targetLat: Double,
-                val targetLon: Double,
-                val visualOnlyBanner: Boolean,
-                val visualBannerText: String,
-                val is5Hz: Boolean,
-                val playAudio: Boolean
-            )
-
-            val activeCandidates = ArrayList<NativeAlertCandidate>()
-            var minDistanceToBoundaryMeters = Int.MAX_VALUE
-
-            for (i in 0 until arr.length()) {
-                val item = arr.optJSONObject(i) ?: continue
-                val id = item.optString("id", "")
-                if (id.isEmpty()) continue
-
-                val pausedUntilKey = "paused_until_\$id"
-                val pausedUntil = prefs.getLong(pausedUntilKey, 0L)
-                if (pausedUntil > now) {
-                    continue
-                } else if (pausedUntil in 1..now) {
-                    val cleanId = id.removePrefix("loc_").removePrefix("rem_")
-                    for (sfx in listOf(id, cleanId, "loc_\$cleanId", "rem_\$cleanId")) {
-                        editor.remove("paused_until_\$sfx")
-                        editor.remove("cooldown_until_\$sfx")
-                        editor.putBoolean("completed_cycle_\$sfx", false)
-                        editor.putBoolean("sonar_done_\$sfx", false)
-                        editor.remove("five_hz_start_\$sfx")
-                        editor.remove("banner_start_\$sfx")
-                        editor.remove("banner_text_\$sfx")
-                        editor.remove("latched_mode_\$sfx")
-                        val prefix = "\${sfx}_"
-                        for (k in wokenAlertPhaseSet.toList()) {
-                            if (k.startsWith(prefix)) wokenAlertPhaseSet.remove(k)
-                        }
-                        lastInwardMoveTimeMap[sfx] = now
-                        lastOutwardMoveTimeMap[sfx] = now
-                    }
-                    prefsModified = true
-                }
-
-                val title = item.optString("title", "")
-                val targetLat = item.optDouble("latitude", Double.NaN)
-                val targetLon = item.optDouble("longitude", Double.NaN)
-                if (targetLat.isNaN() || targetLon.isNaN()) continue
-
-                val radius = item.optInt("radius", 200).coerceAtLeast(20)
-                val rawTriggerOn = item.optString("triggerOn", "enter")
-                val triggerOn = if (rawTriggerOn == "exit") "exit" else "enter"
-
-                val rawDistance = calculateHaversineMeters(
-                    location.latitude,
-                    location.longitude,
-                    targetLat,
-                    targetLon
-                )
-
-                val distFromBoundary = if (rawDistance <= radius) 0 else (rawDistance - radius)
-                if (distFromBoundary < minDistanceToBoundaryMeters) {
-                    minDistanceToBoundaryMeters = distFromBoundary
-                }
-
-                // Accuracy-weighted moving average + fuzzy hysteresis
-                val (smoothedDistDouble, deltaMeters) = recordAndAnalyzeNativeTrend(id, rawDistance.toDouble(), accuracyMeters, now)
-                val distance = smoothedDistDouble.roundToInt()
-
-                val fivePctMeters = kotlin.math.min((radius * 0.35).toInt(), kotlin.math.max(15, (radius * 0.05).roundToInt()))
-                val centerZoneMeters = fivePctMeters
-                val preEntryStartMeters = radius + fivePctMeters
-                val fuzzyHyst = kotlin.math.min(25, kotlin.math.max(10, (accuracyMeters * 0.6).roundToInt()))
-                val antiPingPongDeadband = kotlin.math.max(fuzzyHyst, kotlin.math.min(80, (radius * 0.15).roundToInt()))
-
-                val insideKey = "inside_\$id"
-                val armedExitKey = "armed_exit_\$id"
-                val sonarDoneKey = "sonar_done_\$id"
-                val latchedModeKey = "latched_mode_\$id"
-                val cooldownUntilKey = "cooldown_until_\$id"
-                val hasPreviousState = prefs.contains(insideKey)
-                val wasInsideBefore = prefs.getBoolean(insideKey, false)
-                var armedForExit = prefs.getBoolean(armedExitKey, false)
-                var sonarDone = prefs.getBoolean(sonarDoneKey, false)
-                var latchedMode = prefs.getString(latchedModeKey, "") ?: ""
-                val cooldownUntil = prefs.getLong(cooldownUntilKey, 0L)
-
-                if (distance > preEntryStartMeters + antiPingPongDeadband) {
-                    outsideSampleCountMap[id] = (outsideSampleCountMap[id] ?: 0) + 1
-                    insideSampleCountMap[id] = 0
-                } else if (distance <= radius) {
-                    insideSampleCountMap[id] = (insideSampleCountMap[id] ?: 0) + 1
-                    outsideSampleCountMap[id] = 0
-                }
-
-                if (!startedOutsideMap.containsKey(id)) {
-                    startedOutsideMap[id] = rawDistance > radius
-                }
-                val startedOutside = startedOutsideMap[id] == true
-
-                val isInsideNow = if (wasInsideBefore) {
-                    distance <= radius + antiPingPongDeadband
-                } else {
-                    distance <= radius
-                }
-
-                // Capture previous minimum distance BEFORE updating it with current sample so Exit displacement check works!
-                val prevMinDistInside = minDistInsideMap[id] ?: Double.POSITIVE_INFINITY
-                if (isInsideNow || distance <= radius) {
-                    if (smoothedDistDouble < prevMinDistInside) {
-                        minDistInsideMap[id] = smoothedDistDouble
-                    }
-                } else if (distance > preEntryStartMeters + antiPingPongDeadband && (outsideSampleCountMap[id] ?: 0) >= 2) {
-                    minDistInsideMap.remove(id)
-                    startedOutsideMap[id] = true
-                }
-
-                if (distance <= preEntryStartMeters + fuzzyHyst) {
-                    val prevMax = maxDistApproachMap[id] ?: 0.0
-                    if (smoothedDistDouble > prevMax) {
-                        maxDistApproachMap[id] = smoothedDistDouble
-                    }
-                } else {
-                    maxDistApproachMap[id] = smoothedDistDouble
-                }
-
-                val minDistInside = if (prevMinDistInside.isFinite()) prevMinDistInside else (minDistInsideMap[id] ?: Double.POSITIVE_INFINITY)
-                val maxDistApproach = maxDistApproachMap[id] ?: smoothedDistDouble
-
-                val lastInwardMs = lastInwardMoveTimeMap[id] ?: 0L
-                val lastOutwardMs = lastOutwardMoveTimeMap[id] ?: 0L
-                val isMovingInward = deltaMeters <= -0.8 || (lastInwardMs > 0L && lastInwardMs >= lastOutwardMs && now - lastInwardMs < 60_000L)
-
-                // Strict directional confirmation so Enter mode NEVER fires on Exit and Exit mode NEVER fires on Enter
-                val isConfirmedExiting = deltaMeters >= 1.0 ||
-                    (lastOutwardMs > lastInwardMs && now - lastOutwardMs <= 60_000L) ||
-                    (minDistInside.isFinite() && smoothedDistDouble - minDistInside >= kotlin.math.max(4.0, fuzzyHyst * 0.45))
-
-                val isConfirmedEntering = deltaMeters <= -0.8 ||
-                    (lastInwardMs > lastOutwardMs && now - lastInwardMs <= 60_000L) ||
-                    (maxDistApproach - smoothedDistDouble >= kotlin.math.max(4.0, fuzzyHyst * 0.45))
-
-                // Only persist background alert-phase timers (five_hz_start, banner_start, sonar_done) when out-of-app or screen is off/locked.
-                // When the user is inside the unlocked app, WebView manages its own in-app modal & timers exclusively!
-                val isOutOfAppSession = !appInForeground || screenOffOrLocked
-
-                val completedCycleKey = "completed_cycle_\$id"
-                val isCycleDoneEarly = prefs.getBoolean(completedCycleKey, false)
-                if (distance <= radius && rawDistance <= radius + fuzzyHyst && !armedForExit && !isCycleDoneEarly) {
-                    armedForExit = true
-                    editor.putBoolean(armedExitKey, true)
-                    prefsModified = true
-                }
-
-                if (!isOutOfAppSession) {
-                    if (distance <= radius && !wasInsideBefore) {
-                        editor.putBoolean(insideKey, true)
-                        prefsModified = true
-                    } else if (distance > radius + antiPingPongDeadband && (outsideSampleCountMap[id] ?: 0) >= 3) {
-                        if (wasInsideBefore || armedForExit || latchedMode.isNotEmpty()) {
-                            editor.putBoolean(insideKey, false)
-                            editor.putBoolean(armedExitKey, false)
-                            editor.remove(latchedModeKey)
-                            prefsModified = true
-                        }
-                    }
-                    continue
-                }
-
-                val fiveHzKey = "five_hz_start_\$id"
-                val bannerStartKey = "banner_start_\$id"
-                val bannerTextKey = "banner_text_\$id"
-                val entryToastStartKey = "entry_toast_start_\$id"
-
-                var fiveHzStart = prefs.getLong(fiveHzKey, 0L)
-                val bannerStart = prefs.getLong(bannerStartKey, 0L)
-                val bannerText = prefs.getString(bannerTextKey, "") ?: ""
-                var entryToastStart = prefs.getLong(entryToastStartKey, 0L)
-                var completedCycle = isCycleDoneEarly
-
-                // Active visual-only banner (after 10s of 5Hz sonar):
-                // Continues for 10 seconds (10_000L) with audio completely cut off, then completes the cycle and stops all alerts!
-                if (bannerStart > 0L && !completedCycle) {
-                    val shouldUnlatchOutsideEnter = triggerOn == "enter" && distance > radius + antiPingPongDeadband && (outsideSampleCountMap[id] ?: 0) >= 3
-                    val shouldUnlatchCenterExit = triggerOn == "exit" && (distance <= centerZoneMeters || rawDistance <= centerZoneMeters)
-                    val elapsedBannerMs = (now - bannerStart).coerceAtLeast(0L)
-
-                    if (shouldUnlatchOutsideEnter || shouldUnlatchCenterExit) {
-                        editor.remove(bannerStartKey)
-                        editor.remove(bannerTextKey)
-                        editor.remove(latchedModeKey)
-                        latchedMode = ""
-                        prefsModified = true
-                    } else if (elapsedBannerMs >= 10_000L) {
-                        // 10-second visual completion phase finished -> stop all alerts and mark cycle completed!
-                        editor.remove(bannerStartKey)
-                        editor.remove(bannerTextKey)
-                        editor.remove(fiveHzKey)
-                        editor.remove(latchedModeKey)
-                        editor.putBoolean(completedCycleKey, true)
-                        editor.putBoolean(sonarDoneKey, true)
-                        if (triggerOn == "exit") {
-                            editor.putBoolean(armedExitKey, false)
-                            editor.putBoolean(insideKey, false)
-                        }
-                        latchedMode = ""
-                        completedCycle = true
-                        prefsModified = true
-                        val notifIdToClose = geofenceNotifId(id)
-                        stopGeofenceAudio(applicationContext, notifIdToClose)
-                        YaadAlarmPopupActivity.dismissIfMatching(notifIdToClose)
-                        continue
-                    } else {
-                        val targetDist = if (triggerOn == "exit") kotlin.math.abs(distance - radius) else distance
-                        activeCandidates.add(
-                            NativeAlertCandidate(
-                                id = id,
-                                title = title,
-                                statusPhrase = bannerText,
-                                eventType = "visual_banner",
-                                sonarMode = if (triggerOn == "exit") "exit" else "enter",
-                                distance = distance,
-                                radius = radius,
-                                targetDistance = targetDist,
-                                targetLat = targetLat,
-                                targetLon = targetLon,
-                                visualOnlyBanner = true,
-                                visualBannerText = bannerText,
-                                is5Hz = false,
-                                playAudio = false
-                            )
-                        )
-                        continue
-                    }
-                }
-
-                when (triggerOn) {
-                    "enter" -> {
-                        if (distance > radius + antiPingPongDeadband) {
-                            if ((outsideSampleCountMap[id] ?: 0) >= 3) {
-                                if (wasInsideBefore || completedCycle || fiveHzStart > 0L || entryToastStart > 0L || sonarDone || latchedMode.isNotEmpty() || cooldownUntil > 0L) {
-                                    editor.putBoolean(insideKey, false)
-                                    editor.putBoolean(completedCycleKey, false)
-                                    editor.putBoolean(sonarDoneKey, false)
-                                    editor.putBoolean(armedExitKey, false)
-                                    editor.remove(cooldownUntilKey)
-                                    editor.remove(fiveHzKey)
-                                    editor.remove(bannerStartKey)
-                                    editor.remove(bannerTextKey)
-                                    editor.remove(entryToastStartKey)
-                                    editor.remove(latchedModeKey)
-                                    val prefix = "\${id}_"
-                                    for (k in wokenAlertPhaseSet.toList()) {
-                                        if (k.startsWith(prefix)) wokenAlertPhaseSet.remove(k)
-                                    }
-                                    prefsModified = true
-                                }
-                            }
-                            continue
-                        }
-                        if (distance > radius && !wasInsideBefore && latchedMode != "enter") {
-                            continue
-                        }
-                        if (completedCycle || (now < cooldownUntil && latchedMode != "enter")) {
-                            continue
-                        }
-                        if (!wasInsideBefore && isInsideNow) {
-                            editor.putBoolean(insideKey, true)
-                            editor.putLong(entryToastStartKey, now)
-                            entryToastStart = now
-                            lastInwardMoveTimeMap[id] = now
-                            prefsModified = true
-                        }
-                        if (distance <= radius && latchedMode != "enter") {
-                            latchedMode = "enter"
-                            editor.putString(latchedModeKey, "enter")
-                            prefsModified = true
-                        }
-
-                        if (distance <= centerZoneMeters || fiveHzStart > 0L) {
-                            if (latchedMode != "enter") {
-                                latchedMode = "enter"
-                                editor.putString(latchedModeKey, "enter")
-                                prefsModified = true
-                            }
-                            if (fiveHzStart == 0L) {
-                                fiveHzStart = now
-                                editor.putLong(fiveHzKey, now)
-                                prefsModified = true
-                            }
-                            val elapsed5Hz = (now - fiveHzStart).coerceAtLeast(0L)
-                            val centerMsg = if (isEn) "Arrived at central zone of «\$title»" else "رسیدن به ناحیه مرکزی «\$title»"
-                            if (elapsed5Hz < 10_000L) {
-                                activeCandidates.add(
-                                    NativeAlertCandidate(
-                                        id = id,
-                                        title = title,
-                                        statusPhrase = centerMsg,
-                                        eventType = "arrived_under_10m",
-                                        sonarMode = "enter",
-                                        distance = distance,
-                                        radius = radius,
-                                        targetDistance = distance,
-                                        targetLat = targetLat,
-                                        targetLon = targetLon,
-                                        visualOnlyBanner = false,
-                                        visualBannerText = centerMsg,
-                                        is5Hz = true,
-                                        playAudio = true
-                                    )
-                                )
-                            } else {
-                                editor.remove(fiveHzKey)
-                                editor.putLong(bannerStartKey, now)
-                                editor.putString(bannerTextKey, centerMsg)
-                                editor.putBoolean(sonarDoneKey, true)
-                                prefsModified = true
-                                activeCandidates.add(
-                                    NativeAlertCandidate(
-                                        id = id,
-                                        title = title,
-                                        statusPhrase = centerMsg,
-                                        eventType = "visual_banner",
-                                        sonarMode = "enter",
-                                        distance = distance,
-                                        radius = radius,
-                                        targetDistance = distance,
-                                        targetLat = targetLat,
-                                        targetLon = targetLon,
-                                        visualOnlyBanner = true,
-                                        visualBannerText = centerMsg,
-                                        is5Hz = false,
-                                        playAudio = false
-                                    )
-                                )
-                            }
-                        } else if (!sonarDone && (latchedMode == "enter" || distance <= radius || isInsideNow)) {
-                            if (latchedMode != "enter") {
-                                latchedMode = "enter"
-                                editor.putString(latchedModeKey, "enter")
-                                prefsModified = true
-                            }
-                            val statusMsg = if (isEn) "Entered «\$title»" else "ورود به حصار مکانی «\$title»"
-                            activeCandidates.add(
-                                NativeAlertCandidate(
-                                    id = id,
-                                    title = title,
-                                    statusPhrase = statusMsg,
-                                    eventType = "enter",
-                                    sonarMode = "enter",
-                                    distance = distance,
-                                    radius = radius,
-                                    targetDistance = distance,
-                                    targetLat = targetLat,
-                                    targetLon = targetLon,
-                                    visualOnlyBanner = false,
-                                    visualBannerText = statusMsg,
-                                    is5Hz = false,
-                                    playAudio = !sonarDone
-                                )
-                            )
-                        }
-                    }
-
-                    "exit" -> {
-                        if (distance > radius && !armedForExit && !wasInsideBefore && fiveHzStart == 0L) {
-                            continue
-                        }
-                        val distToBoundary = kotlin.math.max(0, radius - distance)
-                        val suppressExit = shouldSuppressExitByFivePercentAndGpsFilter(
-                            id = id,
-                            rawDistance = rawDistance,
-                            smoothedDistance = distance,
-                            smoothedDistDouble = smoothedDistDouble,
-                            radius = radius,
-                            centerZoneMeters = centerZoneMeters,
-                            accuracyMeters = accuracyMeters,
-                            minDistInside = minDistInside,
-                            isConfirmedExiting = isConfirmedExiting,
-                            isMovingInward = isMovingInward,
-                            wasInsideBefore = wasInsideBefore,
-                            armedForExit = armedForExit,
-                            completedCycle = completedCycle,
-                            sonarDone = sonarDone,
-                            fiveHzStart = fiveHzStart,
-                            latchedMode = latchedMode,
-                            now = now,
-                            editor = editor,
-                            insideKey = insideKey,
-                            armedExitKey = armedExitKey,
-                            completedCycleKey = completedCycleKey,
-                            sonarDoneKey = sonarDoneKey,
-                            fiveHzKey = fiveHzKey,
-                            latchedModeKey = latchedModeKey
-                        )
-                        if (suppressExit.second) {
-                            prefsModified = true
-                        }
-                        if (suppressExit.first) {
-                            continue
-                        }
-
-                        if (!armedForExit && distance <= radius && rawDistance <= radius + fuzzyHyst && !completedCycle) {
-                            armedForExit = true
-                            editor.putBoolean(armedExitKey, true)
-                            prefsModified = true
-                        }
-
-                        val crossedOutside = distance > radius && (armedForExit || wasInsideBefore || latchedMode == "exit")
-                        if (crossedOutside && (wasInsideBefore || latchedMode == "exit") && !armedForExit && !completedCycle) {
-                            armedForExit = true
-                            editor.putBoolean(armedExitKey, true)
-                            prefsModified = true
-                        }
-
-                        if (!armedForExit || completedCycle) {
-                            continue
-                        }
-
-                        if (distance <= radius && fiveHzStart == 0L) {
-                            if ((!isConfirmedExiting && latchedMode != "exit") || sonarDone) {
-                                continue
-                            }
-                            if (latchedMode != "exit") {
-                                latchedMode = "exit"
-                                editor.putString(latchedModeKey, "exit")
-                                prefsModified = true
-                            }
-                            lastExitAlertEmittedTimeMap[id] = now
-                            val exitingMsg = if (isEn) "Exiting «\$title»" else "در حال خروج از حصار مکانی «\$title»"
-                            activeCandidates.add(
-                                NativeAlertCandidate(
-                                    id = id,
-                                    title = title,
-                                    statusPhrase = exitingMsg,
-                                    eventType = "exit",
-                                    sonarMode = "exit",
-                                    distance = distance,
-                                    radius = radius,
-                                    targetDistance = distToBoundary,
-                                    targetLat = targetLat,
-                                    targetLon = targetLon,
-                                    visualOnlyBanner = false,
-                                    visualBannerText = exitingMsg,
-                                    is5Hz = false,
-                                    playAudio = !sonarDone
-                                )
-                            )
-                        } else if ((crossedOutside || fiveHzStart > 0L) && !completedCycle && rawDistance > centerZoneMeters) {
-                            if (latchedMode != "exit") {
-                                latchedMode = "exit"
-                                editor.putString(latchedModeKey, "exit")
-                                prefsModified = true
-                            }
-                            lastExitAlertEmittedTimeMap[id] = now
-                            val exitedMsg = if (isEn) "Exited geofence «\$title»" else "خارج شدن از حصار مکانی «\$title»"
-                            if (fiveHzStart == 0L) {
-                                fiveHzStart = now
-                                editor.putBoolean(insideKey, false)
-                                editor.putBoolean(armedExitKey, false)
-                                editor.putLong(fiveHzKey, now)
-                                prefsModified = true
-                            }
-                            val elapsed5Hz = (now - fiveHzStart).coerceAtLeast(0L)
-                            if (elapsed5Hz < 10_000L) {
-                                activeCandidates.add(
-                                    NativeAlertCandidate(
-                                        id = id,
-                                        title = title,
-                                        statusPhrase = exitedMsg,
-                                        eventType = "exit",
-                                        sonarMode = "exit",
-                                        distance = distance,
-                                        radius = radius,
-                                        targetDistance = 0,
-                                        targetLat = targetLat,
-                                        targetLon = targetLon,
-                                        visualOnlyBanner = false,
-                                        visualBannerText = exitedMsg,
-                                        is5Hz = true,
-                                        playAudio = true
-                                    )
-                                )
-                            } else {
-                                editor.remove(fiveHzKey)
-                                editor.putLong(bannerStartKey, now)
-                                editor.putString(bannerTextKey, exitedMsg)
-                                editor.putBoolean(sonarDoneKey, true)
-                                prefsModified = true
-                                activeCandidates.add(
-                                    NativeAlertCandidate(
-                                        id = id,
-                                        title = title,
-                                        statusPhrase = exitedMsg,
-                                        eventType = "visual_banner",
-                                        sonarMode = "exit",
-                                        distance = distance,
-                                        radius = radius,
-                                        targetDistance = 0,
-                                        targetLat = targetLat,
-                                        targetLon = targetLon,
-                                        visualOnlyBanner = true,
-                                        visualBannerText = exitedMsg,
-                                        is5Hz = false,
-                                        playAudio = false
-                                    )
-                                )
-                            }
-                        } else if (!hasPreviousState) {
-                            editor.putBoolean(insideKey, isInsideNow)
-                            prefsModified = true
-                        }
-                    }
-                }
-            }
-
-            if (prefsModified) {
-                editor.apply()
-            }
-
-            if (appInForeground && !screenOffOrLocked) {
-                updateAdaptiveLocationInterval(minDistanceToBoundaryMeters, minDistanceToBoundaryMeters == 0)
-                if (sonarLoopActive) {
-                    sonarLoopActive = false
-                    try {
-                        sonarThread?.interrupt()
-                    } catch (e: Exception) {
-                    }
-                    sonarThread = null
-                }
-                return
-            }
-
-            updateAdaptiveLocationInterval(minDistanceToBoundaryMeters, activeCandidates.isNotEmpty())
-
-            if (activeCandidates.isEmpty()) {
-                wokenAlertPhaseSet.clear()
-                if (sonarLoopActive || activeGeofenceNotificationId != Int.MIN_VALUE) {
-                    stopGeofenceAudio(applicationContext)
-                } else {
-                    activeGeofenceNotificationId = Int.MIN_VALUE
-                    activeGeofenceItemId = ""
-                    lastActiveMultiCardsJson = ""
-                }
-                return
-            }
-
-            activeCandidates.sortBy { it.targetDistance }
-
-            val topSonarCandidate = activeCandidates.firstOrNull { !it.visualOnlyBanner && it.playAudio }
-            val topOverall = activeCandidates.first()
-
-            val multiCardsArr = JSONArray()
-            for (cand in activeCandidates) {
-                val cardObj = JSONObject().apply {
-                    put("id", cand.id)
-                    put("notificationId", geofenceNotifId(cand.id))
-                    put("title", cand.title)
-                    put("subtitle", cand.statusPhrase)
-                    put("distance", cand.distance)
-                    put("radius", cand.radius)
-                    put("latitude", cand.targetLat)
-                    put("longitude", cand.targetLon)
-                    put("sub10m", cand.is5Hz && cand.sonarMode == "enter")
-                    put("visualOnlyBanner", cand.visualOnlyBanner)
-                    put("visualBannerText", cand.visualBannerText)
-                }
-                multiCardsArr.put(cardObj)
-            }
-            val multiCardsStr = if (activeCandidates.size > 1) multiCardsArr.toString() else ""
-            lastActiveMultiCardsJson = multiCardsStr
-
-            val topBearingDeg = computeBearingDeg(
-                topOverall.targetLat,
-                topOverall.targetLon,
-                location.latitude,
-                location.longitude
-            )
-
-            // Always keep top candidate state cached so if the user locks or turns off the screen or leaves the app,
-            // YaadGeofenceService immediately launches the full-screen alert!
-            activeGeofenceNotificationId = geofenceNotifId(topOverall.id)
-            activeGeofenceItemId = topOverall.id
-            activeGeofenceTitle = topOverall.title
-            activeGeofenceDescription = topOverall.statusPhrase
-            activeGeofenceCustomMessage = topOverall.visualBannerText
-            activeGeofenceEventType = topOverall.eventType
-            activeGeofenceRadius = topOverall.radius
-            activeGeofenceLat = topOverall.targetLat
-            activeGeofenceLon = topOverall.targetLon
-            activeGeofenceBearingDeg = topBearingDeg
-            activeGeofenceSonarMode = topOverall.sonarMode
-            activeGeofenceIsEn = isEn
-            liveSonarDistanceMeters = topOverall.distance
-            liveSonarRadiusMeters = topOverall.radius
-
-            // If app is in foreground AND screen is on/unlocked, WebView handles the in-app modal & WebAudio sonar.
-            // Do NOT add to wokenAlertPhaseSet here so if the user turns off/locks the phone screen or switches to Android Home/other app,
-            // the full-screen popup opens immediately!
-            if (appInForeground && !screenOffOrLocked) {
-                if (sonarLoopActive) {
-                    sonarLoopActive = false
-                    try {
-                        sonarThread?.interrupt()
-                    } catch (e: Exception) {
-                    }
-                    sonarThread = null
-                }
-                return
-            }
-
-            // If the phone is currently ringing or in an active phone call:
-            // Immediately pause sonar, yield any open full-screen geofence popup to Android's native call screen,
-            // and register the geofence popup as suspended so it automatically returns as soon as the call finishes!
-            if (YaadAlarmPopupActivity.isPhoneCallActiveOrRinging(this)) {
-                pauseSonarForPhoneCall(this)
-                YaadAlarmPopupActivity.yieldActivePopupForPhoneCall(this)
-                YaadAlarmPopupActivity.suspendGeofencePopupForPhoneCall(
-                    this,
-                    activeGeofenceNotificationId,
-                    null,
-                    activeGeofenceItemId
-                )
-                return
-            }
-
-            for ((idx, cand) in activeCandidates.withIndex()) {
-                val candBearing = computeBearingDeg(
-                    cand.targetLat,
-                    cand.targetLon,
-                    location.latitude,
-                    location.longitude
-                )
-                fireOutOfAppGeofenceAlert(
-                    id = cand.id,
-                    title = cand.title,
-                    statusPhrase = cand.statusPhrase,
-                    eventType = cand.eventType,
-                    sonarMode = cand.sonarMode,
-                    is5Hz = cand.is5Hz,
-                    distance = cand.distance,
-                    radius = cand.radius,
-                    targetLat = cand.targetLat,
-                    targetLon = cand.targetLon,
-                    bearingDeg = candBearing,
-                    isEn = isEn,
-                    visualOnlyBanner = cand.visualOnlyBanner,
-                    visualBannerText = cand.visualBannerText,
-                    isTopPriority = (idx == 0),
-                    multiCardsJson = multiCardsStr
-                )
-            }
-
-            if (topSonarCandidate != null && !geofenceAudioMuted) {
-                updateLiveSonarDistance(topSonarCandidate.distance, topSonarCandidate.radius, topSonarCandidate.sonarMode)
-                YaadAlarmPopupActivity.updateLiveGeofenceDistance(
-                    topOverall.distance,
-                    topOverall.radius,
-                    topOverall.is5Hz,
-                    topBearingDeg,
-                    topOverall.sonarMode,
-                    topOverall.visualOnlyBanner,
-                    multiCardsJson = multiCardsStr,
-                    subtitleText = topOverall.statusPhrase
-                )
-                if (!sonarLoopActive) {
-                    val notifId = geofenceNotifId(topSonarCandidate.id)
-                    startNativeSubmarineSonarLoop(
-                        applicationContext,
-                        topSonarCandidate.distance,
-                        topSonarCandidate.radius,
-                        notifId,
-                        topSonarCandidate.sonarMode
-                    )
-                }
-            } else {
-                if (sonarLoopActive) {
-                    sonarLoopActive = false
-                    try {
-                        sonarThread?.interrupt()
-                    } catch (e: Exception) {
-                    }
-                    sonarThread = null
-                }
-                YaadAlarmPopupActivity.updateLiveGeofenceDistance(
-                    topOverall.distance,
-                    topOverall.radius,
-                    topOverall.is5Hz,
-                    topBearingDeg,
-                    topOverall.sonarMode,
-                    topOverall.visualOnlyBanner,
-                    multiCardsJson = multiCardsStr,
-                    subtitleText = topOverall.statusPhrase
-                )
-            }
-        } catch (e: Exception) {
-        }
-    }
 
     private fun computeBearingDeg(
         targetLat: Double,
@@ -13892,15 +13129,20 @@ class YaadGeofenceService : Service(), LocationListener {
             try {
                 val targetId = rawItemId.ifEmpty { activeGeofenceItemId }
                 val cleanId = targetId.removePrefix("loc_").removePrefix("rem_")
-                minimizedGeofenceItemMap["__global__"] = minimized
                 val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 val editor = prefs.edit()
-                editor.putBoolean("minimized_bubble___global__", minimized)
                 if (cleanId.isNotEmpty()) {
                     for (sfx in listOf(targetId, cleanId, "loc_\$cleanId", "rem_\$cleanId")) {
                         minimizedGeofenceItemMap[sfx] = minimized
                         editor.putBoolean("minimized_bubble_\$sfx", minimized)
                     }
+                    if (!minimized) {
+                        minimizedGeofenceItemMap.remove("__global__")
+                        editor.remove("minimized_bubble___global__")
+                    }
+                } else {
+                    minimizedGeofenceItemMap["__global__"] = minimized
+                    editor.putBoolean("minimized_bubble___global__", minimized)
                 }
                 editor.apply()
                 if (minimized) {
@@ -13922,17 +13164,23 @@ class YaadGeofenceService : Service(), LocationListener {
             return try {
                 val targetId = rawItemId.ifEmpty { activeGeofenceItemId }
                 val cleanId = targetId.removePrefix("loc_").removePrefix("rem_")
+                val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 if (cleanId.isNotEmpty()) {
                     minimizedGeofenceItemMap[cleanId]?.let { return it }
                     minimizedGeofenceItemMap[targetId]?.let { return it }
+                    if (prefs.contains("minimized_bubble_\$cleanId")) {
+                        val v = prefs.getBoolean("minimized_bubble_\$cleanId", false)
+                        minimizedGeofenceItemMap[cleanId] = v
+                        return v
+                    }
+                    if (prefs.contains("minimized_bubble_\$targetId")) {
+                        val v = prefs.getBoolean("minimized_bubble_\$targetId", false)
+                        minimizedGeofenceItemMap[targetId] = v
+                        return v
+                    }
+                    return false
                 }
                 minimizedGeofenceItemMap["__global__"]?.let { return it }
-                val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                if (cleanId.isNotEmpty() && prefs.contains("minimized_bubble_\$cleanId")) {
-                    val v = prefs.getBoolean("minimized_bubble_\$cleanId", false)
-                    minimizedGeofenceItemMap[cleanId] = v
-                    return v
-                }
                 val g = prefs.getBoolean("minimized_bubble___global__", false)
                 minimizedGeofenceItemMap["__global__"] = g
                 g
@@ -14336,7 +13584,8 @@ class YaadGeofenceService : Service(), LocationListener {
             matchEnter: Boolean = true,
             matchExit: Boolean = true,
             hasGpsSpeed: Boolean = false,
-            gpsSpeedMps: Double = 0.0
+            gpsSpeedMps: Double = 0.0,
+            fixSec: Double = t
         ): ZoneStepResult {
             val rc = computeZoneRc(rMeters)
             val exitWarn = rMeters * EXIT_WARN_FRAC
@@ -14346,19 +13595,22 @@ class YaadGeofenceService : Service(), LocationListener {
                 return ZoneStepResult("", fallbackDm, rc, false)
             }
 
+            // Use physical GPS fix timestamp for speed/closing-rate/EMA physics so cached deliveries never corrupt velocity
+            val sampleSec = if (fixSec.isFinite() && fixSec > 0.0) fixSec else t
+
             // 0. Speed estimation (GPS Doppler speed with |Δd|/Δt fallback) + signed inward/outward rates
             var candSpeed = Double.NaN
             if (hasGpsSpeed && acc <= 55.0) {
                 candSpeed = gpsSpeedMps.coerceIn(0.0, 65.0)
-            } else if (state.lastSpdT.isFinite() && (t - state.lastSpdT) >= 0.4 && acc <= 55.0 && state.lastSpdAcc <= 55.0) {
-                val v = kotlin.math.abs(d - state.lastSpdD) / (t - state.lastSpdT)
+            } else if (state.lastSpdT.isFinite() && (sampleSec - state.lastSpdT) >= 0.4 && acc <= 55.0 && state.lastSpdAcc <= 55.0) {
+                val v = kotlin.math.abs(d - state.lastSpdD) / (sampleSec - state.lastSpdT)
                 if (v <= 60.0) {
                     candSpeed = v
                 }
             }
-            if (acc <= 55.0) {
+            if (acc <= 55.0 && (!state.lastSpdT.isFinite() || sampleSec >= state.lastSpdT)) {
                 state.lastSpdD = d
-                state.lastSpdT = t
+                state.lastSpdT = sampleSec
                 state.lastSpdAcc = acc
             }
             if (candSpeed.isFinite()) {
@@ -14368,9 +13620,9 @@ class YaadGeofenceService : Service(), LocationListener {
                 }
                 if (candSpeed <= STILL_SPEED) {
                     if (!state.stillSinceS.isFinite()) {
-                        state.stillSinceS = t
+                        state.stillSinceS = sampleSec
                     }
-                    state.isStationary = (t - state.stillSinceS) >= STILL_AFTER_S
+                    state.isStationary = (sampleSec - state.stillSinceS) >= STILL_AFTER_S
                 } else if (candSpeed > 0.85) {
                     state.stillSinceS = Double.NaN
                     state.isStationary = false
@@ -14378,16 +13630,16 @@ class YaadGeofenceService : Service(), LocationListener {
             }
 
             var candInwardRate = Double.NaN
-            if (state.lastCloseT.isFinite() && (t - state.lastCloseT) >= 0.4 && acc <= 55.0 && state.lastCloseAcc <= 55.0) {
-                val dtClose = t - state.lastCloseT
+            if (state.lastCloseT.isFinite() && (sampleSec - state.lastCloseT) >= 0.4 && acc <= 55.0 && state.lastCloseAcc <= 55.0) {
+                val dtClose = sampleSec - state.lastCloseT
                 val rawRate = (state.lastCloseD - d) / dtClose
                 if (kotlin.math.abs(rawRate) <= 60.0) {
                     candInwardRate = rawRate
                 }
             }
-            if (acc <= 55.0) {
+            if (acc <= 55.0 && (!state.lastCloseT.isFinite() || sampleSec >= state.lastCloseT)) {
                 state.lastCloseD = d
-                state.lastCloseT = t
+                state.lastCloseT = sampleSec
                 state.lastCloseAcc = acc
             }
             if (candInwardRate.isFinite()) {
@@ -14458,13 +13710,15 @@ class YaadGeofenceService : Service(), LocationListener {
 
             if (!state.ema.isFinite() || !state.emaT.isFinite()) {
                 state.ema = dm
-                state.emaT = t
+                state.emaT = sampleSec
                 state.emaMax = dm
             } else {
-                val dt = maxOf(0.0, t - state.emaT)
+                val dt = maxOf(0.0, sampleSec - state.emaT)
                 val alpha = if (dt > 0.0) 1.0 - exp(-dt / profile.emaTauS) else 0.0
                 state.ema = state.ema + alpha * (dm - state.ema)
-                state.emaT = t
+                if (sampleSec >= state.emaT) {
+                    state.emaT = sampleSec
+                }
             }
 
             if (state.cancels > 0 && state.lastCancelT > 0.0 && (t - state.lastCancelT) >= CANCEL_RESET_S) {
@@ -14854,255 +14108,8 @@ class YaadGeofenceService : Service(), LocationListener {
             return ZoneStepResult(event, dm, rc, true)
         }
 
-        private data class WeightedSample(val distance: Double, val weight: Double)
-
-        private val distanceHistoryMap = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.CopyOnWriteArrayList<WeightedSample>>()
-        private val lastMoveRefDistMap = java.util.concurrent.ConcurrentHashMap<String, Double>()
-        private val lastInwardMoveTimeMap = java.util.concurrent.ConcurrentHashMap<String, Long>()
-        private val lastOutwardMoveTimeMap = java.util.concurrent.ConcurrentHashMap<String, Long>()
-        private val minDistInsideMap = java.util.concurrent.ConcurrentHashMap<String, Double>()
-        private val maxDistApproachMap = java.util.concurrent.ConcurrentHashMap<String, Double>()
-        private val startedOutsideMap = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
-        private val outsideSampleCountMap = java.util.concurrent.ConcurrentHashMap<String, Int>()
-        private val insideSampleCountMap = java.util.concurrent.ConcurrentHashMap<String, Int>()
-        private val exitAntiBounceUntilMap = java.util.concurrent.ConcurrentHashMap<String, Long>()
-        private val exitOscillationCountMap = java.util.concurrent.ConcurrentHashMap<String, Int>()
-        private val exitOutwardSampleCountMap = java.util.concurrent.ConcurrentHashMap<String, Int>()
-        private val fivePctInsideSampleCountMap = java.util.concurrent.ConcurrentHashMap<String, Int>()
-        private val wasInFivePctForExitMap = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
-        private val lastExitAlertEmittedTimeMap = java.util.concurrent.ConcurrentHashMap<String, Long>()
-        private val lastSampleEvalTimeMap = java.util.concurrent.ConcurrentHashMap<String, Long>()
-        private val lastSampleEvalDistMap = java.util.concurrent.ConcurrentHashMap<String, Int>()
         private val lastPhaseWakeTimestampMap = java.util.concurrent.ConcurrentHashMap<String, Long>()
         private val wokenAlertPhaseSet = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
-
-        /**
-         * Dedicated 5% Zone Silence & Indoor/Boundary GPS Error Anti-Bounce Filter for Exit Mode ("exit"):
-         * 1. Unconditional Silence inside 5% Zone:
-         *    Whenever rawDistance <= centerZoneMeters OR smoothedDistance <= centerZoneMeters,
-         *    NO notification and NO alarm/sonar is ever allowed to fire (even if GPS drifts outward inside the 5% zone).
-         * 2. 5% Boundary Hysteresis ("در مرز پنج درصد") & Under-Roof GPS Error Protection ("زیر سقف"):
-         *    Applies a tight accuracy-adaptive escape margin beyond the 5% boundary ('fivePctExitEscapeMeters'),
-         *    rejects indoor multipath spikes across the 5% border, and enforces an escalating anti-bounce cooldown
-         *    whenever GPS oscillates back into the 5% zone so repeated back-to-back notifications never occur.
-         * Returns Pair(shouldSuppressAlert, prefsModified).
-         */
-        private fun shouldSuppressExitByFivePercentAndGpsFilter(
-            id: String,
-            rawDistance: Int,
-            smoothedDistance: Int,
-            smoothedDistDouble: Double,
-            radius: Int,
-            centerZoneMeters: Int,
-            accuracyMeters: Double,
-            minDistInside: Double,
-            isConfirmedExiting: Boolean,
-            isMovingInward: Boolean,
-            wasInsideBefore: Boolean,
-            armedForExit: Boolean,
-            completedCycle: Boolean,
-            sonarDone: Boolean,
-            fiveHzStart: Long,
-            latchedMode: String,
-            now: Long,
-            editor: android.content.SharedPreferences.Editor,
-            insideKey: String,
-            armedExitKey: String,
-            completedCycleKey: String,
-            sonarDoneKey: String,
-            fiveHzKey: String,
-            latchedModeKey: String
-        ): Pair<Boolean, Boolean> {
-            var prefsChanged = false
-            val safeAcc = accuracyMeters.coerceIn(5.0, 100.0)
-            val prevEvalDist = lastSampleEvalDistMap[id]
-            val prevEvalTime = lastSampleEvalTimeMap[id] ?: 0L
-            val isNewSampleTick = prevEvalDist == null ||
-                kotlin.math.abs(rawDistance - prevEvalDist) >= 1 ||
-                now - prevEvalTime >= 950L
-            if (isNewSampleTick) {
-                lastSampleEvalDistMap[id] = rawDistance
-                lastSampleEvalTimeMap[id] = now
-            }
-
-            // 1. UNCONDITIONAL SILENCE INSIDE THE 5% ZONE:
-            if (rawDistance <= centerZoneMeters || smoothedDistance <= centerZoneMeters) {
-                wasInFivePctForExitMap[id] = true
-                exitOutwardSampleCountMap[id] = 0
-                val insideFivePctSamples = (fivePctInsideSampleCountMap[id] ?: 0) + (if (isNewSampleTick) 1 else 0)
-                fivePctInsideSampleCountMap[id] = insideFivePctSamples
-
-                val lastAlertMs = lastExitAlertEmittedTimeMap[id] ?: 0L
-                val hadRecentExitAlert = latchedMode == "exit" || fiveHzStart > 0L || (lastAlertMs > 0L && now - lastAlertMs < 90_000L)
-                if (hadRecentExitAlert) {
-                    if (latchedMode == "exit" || fiveHzStart > 0L) {
-                        val oscCount = ((exitOscillationCountMap[id] ?: 0) + 1).coerceAtMost(6)
-                        exitOscillationCountMap[id] = oscCount
-                        val debounceMs = (45_000L * oscCount).coerceAtMost(180_000L)
-                        val prevCooldown = exitAntiBounceUntilMap[id] ?: 0L
-                        exitAntiBounceUntilMap[id] = kotlin.math.max(prevCooldown, now + debounceMs)
-                    }
-                    editor.remove(fiveHzKey)
-                    editor.remove(latchedModeKey)
-                    prefsChanged = true
-                }
-
-                if (!wasInsideBefore) {
-                    editor.putBoolean(insideKey, true)
-                    prefsChanged = true
-                }
-                if (!armedForExit) {
-                    editor.putBoolean(armedExitKey, true)
-                    prefsChanged = true
-                }
-
-                val antiBounceUntil = exitAntiBounceUntilMap[id] ?: 0L
-                if (insideFivePctSamples >= 2 && now >= antiBounceUntil) {
-                    if (completedCycle || sonarDone) {
-                        editor.putBoolean(completedCycleKey, false)
-                        editor.putBoolean(sonarDoneKey, false)
-                        val prefix = "\${id}_"
-                        for (k in wokenAlertPhaseSet.toList()) {
-                            if (k.startsWith(prefix)) wokenAlertPhaseSet.remove(k)
-                        }
-                        prefsChanged = true
-                    }
-                    exitOscillationCountMap[id] = 0
-                }
-                return Pair(true, prefsChanged)
-            }
-
-            fivePctInsideSampleCountMap[id] = 0
-
-            // 2. HYSTERESIS DEADBAND AT THE 5% BORDER ("در مرز پنج درصد") & INDOOR GPS ERROR ("زیر سقف"):
-            val maxBorderBuffer = kotlin.math.min(18, kotlin.math.max(5, (radius * 0.12).roundToInt()))
-            val gpsBorderBuffer = (safeAcc * 0.35).roundToInt().coerceIn(4, maxBorderBuffer)
-            val fivePctExitEscapeMeters = kotlin.math.min((radius * 0.65).roundToInt(), centerZoneMeters + gpsBorderBuffer)
-
-            val antiBounceUntil = exitAntiBounceUntilMap[id] ?: 0L
-            if (now < antiBounceUntil && smoothedDistance <= radius) {
-                return Pair(true, prefsChanged)
-            }
-
-            val isAlreadyLatchedOutward = latchedMode == "exit" || fiveHzStart > 0L
-            if (!isAlreadyLatchedOutward) {
-                if (smoothedDistance <= fivePctExitEscapeMeters || rawDistance <= fivePctExitEscapeMeters) {
-                    exitOutwardSampleCountMap[id] = 0
-                    if (!armedForExit) {
-                        editor.putBoolean(armedExitKey, true)
-                        prefsChanged = true
-                    }
-                    return Pair(true, prefsChanged)
-                }
-
-                val wasInFivePct = wasInFivePctForExitMap[id] == true
-                val requiredDisplacementFromMin = if (wasInFivePct) {
-                    kotlin.math.min(14.0, kotlin.math.max(4.0, safeAcc * 0.35))
-                } else {
-                    3.0
-                }
-                val hasMovedSignificantlyFromMin = !minDistInside.isFinite() ||
-                    (smoothedDistDouble - minDistInside >= requiredDisplacementFromMin) ||
-                    (rawDistance.toDouble() - minDistInside >= requiredDisplacementFromMin)
-
-                if (isConfirmedExiting && hasMovedSignificantlyFromMin) {
-                    if (isNewSampleTick) {
-                        exitOutwardSampleCountMap[id] = (exitOutwardSampleCountMap[id] ?: 0) + 1
-                    }
-                } else if (isMovingInward) {
-                    exitOutwardSampleCountMap[id] = 0
-                }
-
-                if (smoothedDistance <= radius) {
-                    val isNearFivePctBorder = smoothedDistance <= fivePctExitEscapeMeters + 12
-                    val neededSamples = if ((wasInFivePct && isNearFivePctBorder) || safeAcc > 35.0) 2 else 1
-                    val curSamples = exitOutwardSampleCountMap[id] ?: 0
-                    if (!isConfirmedExiting || !hasMovedSignificantlyFromMin || curSamples < neededSamples) {
-                        return Pair(true, prefsChanged)
-                    }
-                }
-            } else if (smoothedDistance <= radius && isMovingInward && fiveHzStart == 0L) {
-                val maxApproachDist = maxDistApproachMap[id] ?: smoothedDistDouble
-                val turnedBackInwardDistance = kotlin.math.max(6.0, safeAcc * 0.4)
-                if (smoothedDistance <= fivePctExitEscapeMeters || (maxApproachDist - smoothedDistDouble >= turnedBackInwardDistance)) {
-                    editor.remove(latchedModeKey)
-                    exitOutwardSampleCountMap[id] = 0
-                    minDistInsideMap[id] = smoothedDistDouble
-                    maxDistApproachMap[id] = smoothedDistDouble
-                    if (smoothedDistance <= fivePctExitEscapeMeters) {
-                        exitAntiBounceUntilMap[id] = kotlin.math.max(antiBounceUntil, now + 30_000L)
-                    }
-                    prefsChanged = true
-                    return Pair(true, prefsChanged)
-                }
-            }
-
-            return Pair(false, prefsChanged)
-        }
-
-        private fun computeWeightedAvg(samples: List<WeightedSample>): Double {
-            if (samples.isEmpty()) return 0.0
-            var wSum = 0.0
-            var totalW = 0.0
-            for (s in samples) {
-                wSum += s.distance * s.weight
-                totalW += s.weight
-            }
-            return if (totalW > 0.0) wSum / totalW else samples.last().distance
-        }
-
-        private fun recordAndAnalyzeNativeTrend(
-            itemId: String,
-            rawDistance: Double,
-            accuracyMeters: Double = 15.0,
-            nowMs: Long = System.currentTimeMillis()
-        ): Pair<Double, Double> {
-            val safeAcc = accuracyMeters.coerceIn(5.0, 80.0)
-            val weight = 1.0 / (safeAcc * safeAcc)
-
-            val prevRef = lastMoveRefDistMap[itemId]
-            if (prevRef == null) {
-                lastMoveRefDistMap[itemId] = rawDistance
-            } else {
-                val diff = rawDistance - prevRef
-                val moveThresh = (safeAcc * 0.15).coerceIn(2.0, 5.0)
-                if (kotlin.math.abs(diff) >= moveThresh) {
-                    if (diff <= -moveThresh) {
-                        lastInwardMoveTimeMap[itemId] = nowMs
-                    } else if (diff >= moveThresh) {
-                        lastOutwardMoveTimeMap[itemId] = nowMs
-                    }
-                    lastMoveRefDistMap[itemId] = rawDistance
-                }
-            }
-
-            val list = distanceHistoryMap.getOrPut(itemId) { java.util.concurrent.CopyOnWriteArrayList() }
-            if (list.isEmpty() || kotlin.math.abs(rawDistance - list.last().distance) >= 0.8) {
-                list.add(WeightedSample(rawDistance, weight))
-                while (list.size > 5) {
-                    try {
-                        list.removeAt(0)
-                    } catch (e: Exception) {
-                        break
-                    }
-                }
-            }
-            val snapshot = list.toList()
-            val smoothed = computeWeightedAvg(snapshot)
-            if (snapshot.size < 2) {
-                return Pair(smoothed, 0.0)
-            }
-            val splitIdx = (snapshot.size / 2).coerceAtLeast(1)
-            val olderAvg = computeWeightedAvg(snapshot.subList(0, splitIdx))
-            val newerAvg = computeWeightedAvg(snapshot.subList(splitIdx, snapshot.size))
-            val delta = newerAvg - olderAvg
-            if (delta <= -1.0) {
-                lastInwardMoveTimeMap[itemId] = nowMs
-            } else if (delta >= 1.5) {
-                lastOutwardMoveTimeMap[itemId] = nowMs
-            }
-            return Pair(smoothed, delta)
-        }
 
         @Volatile
         private var sonarLoopActive: Boolean = false
@@ -15362,23 +14369,7 @@ class YaadGeofenceService : Service(), LocationListener {
                     val cleanId = itemId.removePrefix("loc_").removePrefix("rem_")
                     val suffixes = listOf(itemId, cleanId, "loc_\$cleanId", "rem_\$cleanId")
                     for (sfx in suffixes) {
-                        distanceHistoryMap.remove(sfx)
-                        lastMoveRefDistMap.remove(sfx)
-                        lastInwardMoveTimeMap.remove(sfx)
-                        lastOutwardMoveTimeMap.remove(sfx)
-                        minDistInsideMap.remove(sfx)
-                        maxDistApproachMap.remove(sfx)
-                        startedOutsideMap.remove(sfx)
-                        outsideSampleCountMap.remove(sfx)
-                        insideSampleCountMap.remove(sfx)
-                        exitAntiBounceUntilMap.remove(sfx)
-                        exitOscillationCountMap.remove(sfx)
-                        exitOutwardSampleCountMap.remove(sfx)
-                        fivePctInsideSampleCountMap.remove(sfx)
-                        wasInFivePctForExitMap.remove(sfx)
-                        lastExitAlertEmittedTimeMap.remove(sfx)
-                        lastSampleEvalTimeMap.remove(sfx)
-                        lastSampleEvalDistMap.remove(sfx)
+                        minimizedGeofenceItemMap.remove(sfx)
                         val prefix = "\${sfx}_"
                         for (k in lastPhaseWakeTimestampMap.keys().toList()) {
                             if (k.startsWith(prefix)) lastPhaseWakeTimestampMap.remove(k)
@@ -15402,25 +14393,10 @@ class YaadGeofenceService : Service(), LocationListener {
                         editor.remove("cooldown_until_\$sfx")
                         editor.remove("zd_state_\$sfx")
                         editor.remove("zd_ui_done_\$sfx")
+                        editor.remove("minimized_bubble_\$sfx")
                     }
                 } else {
-                    distanceHistoryMap.clear()
-                    lastMoveRefDistMap.clear()
-                    lastInwardMoveTimeMap.clear()
-                    lastOutwardMoveTimeMap.clear()
-                    minDistInsideMap.clear()
-                    maxDistApproachMap.clear()
-                    startedOutsideMap.clear()
-                    outsideSampleCountMap.clear()
-                    insideSampleCountMap.clear()
-                    exitAntiBounceUntilMap.clear()
-                    exitOscillationCountMap.clear()
-                    exitOutwardSampleCountMap.clear()
-                    fivePctInsideSampleCountMap.clear()
-                    wasInFivePctForExitMap.clear()
-                    lastExitAlertEmittedTimeMap.clear()
-                    lastSampleEvalTimeMap.clear()
-                    lastSampleEvalDistMap.clear()
+                    minimizedGeofenceItemMap.clear()
                     lastPhaseWakeTimestampMap.clear()
                     wokenAlertPhaseSet.clear()
                     for (key in prefs.all.keys.toList()) {
@@ -15440,7 +14416,8 @@ class YaadGeofenceService : Service(), LocationListener {
                             key.startsWith("paused_until_") ||
                             key.startsWith("cooldown_until_") ||
                             key.startsWith("zd_state_") ||
-                            key.startsWith("zd_ui_done_")
+                            key.startsWith("zd_ui_done_") ||
+                            key.startsWith("minimized_bubble_")
                         ) {
                             editor.remove(key)
                         }
@@ -15705,7 +14682,6 @@ class YaadGeofenceService : Service(), LocationListener {
                     for (k in wokenAlertPhaseSet.toList()) {
                         if (k.startsWith(prefix)) wokenAlertPhaseSet.remove(k)
                     }
-                    outsideSampleCountMap[sfx] = 0
                 }
                 editor.apply()
 
@@ -15749,21 +14725,17 @@ class YaadGeofenceService : Service(), LocationListener {
             rawItemId: String = ""
         ) {
             try {
-                val now = System.currentTimeMillis()
                 val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 val editor = prefs.edit()
                 if (rawItemId.isNotEmpty()) {
                     val cleanId = rawItemId.removePrefix("loc_").removePrefix("rem_")
                     for (sfx in listOf(rawItemId, cleanId, "loc_\$cleanId", "rem_\$cleanId")) {
                         editor.remove("paused_until_\$sfx")
-                        lastInwardMoveTimeMap[sfx] = now
                     }
                 } else {
                     for (key in prefs.all.keys.toList()) {
                         if (key.startsWith("paused_until_")) {
-                            val itemKey = key.removePrefix("paused_until_")
                             editor.remove(key)
-                            lastInwardMoveTimeMap[itemKey] = now
                         }
                     }
                 }
@@ -15788,11 +14760,7 @@ class YaadGeofenceService : Service(), LocationListener {
         fun computeSonarIntervalMs(distanceMeters: Int, radiusMeters: Int, mode: String = "enter"): Long {
             val safeRadius = radiusMeters.coerceAtLeast(20)
             val clampedDist = distanceMeters.coerceAtLeast(0)
-            val centerMeters = if (USE_ZONE_DETECTOR) {
-                computeZoneRc(safeRadius.toDouble()).roundToInt()
-            } else {
-                kotlin.math.min((safeRadius * 0.35).toInt(), kotlin.math.max(15, (safeRadius * 0.05).roundToInt()))
-            }
+            val centerMeters = computeZoneRc(safeRadius.toDouble()).roundToInt()
 
             return if (mode == "exit" || mode == "both_exit") {
                 if (clampedDist > safeRadius) 200L else 6000L
@@ -16110,56 +15078,54 @@ class YaadGeofenceService : Service(), LocationListener {
                 }
 
                 var activeItemStillPresent = false
+                var activeItemConfigChanged = false
+                val newIds = HashSet<String>()
+                fun clearNativeKeysForItem(rawId: String) {
+                    val clean = rawId.removePrefix("loc_").removePrefix("rem_")
+                    for (sfx in listOf(rawId, clean, "loc_\$clean", "rem_\$clean")) {
+                        minimizedGeofenceItemMap.remove(sfx)
+                        val prefix = "\${sfx}_"
+                        for (k in lastPhaseWakeTimestampMap.keys().toList()) {
+                            if (k.startsWith(prefix)) lastPhaseWakeTimestampMap.remove(k)
+                        }
+                        for (k in wokenAlertPhaseSet.toList()) {
+                            if (k.startsWith(prefix)) wokenAlertPhaseSet.remove(k)
+                        }
+                        editor.remove("inside_\$sfx")
+                        editor.remove("armed_exit_\$sfx")
+                        editor.remove("sonar_done_\$sfx")
+                        editor.remove("u10m_\$sfx")
+                        editor.remove("last_trig_\$sfx")
+                        editor.remove("last_u10m_trig_\$sfx")
+                        editor.remove("five_hz_start_\$sfx")
+                        editor.remove("banner_start_\$sfx")
+                        editor.remove("banner_text_\$sfx")
+                        editor.remove("entry_toast_start_\$sfx")
+                        editor.remove("completed_cycle_\$sfx")
+                        editor.remove("latched_mode_\$sfx")
+                        editor.remove("paused_until_\$sfx")
+                        editor.remove("cooldown_until_\$sfx")
+                        editor.remove("zd_state_\$sfx")
+                        editor.remove("zd_ui_done_\$sfx")
+                        editor.remove("minimized_bubble_\$sfx")
+                    }
+                }
+
                 for (i in 0 until itemsArr.length()) {
                     val n = itemsArr.optJSONObject(i) ?: continue
                     val nid = n.optString("id", "")
                     if (nid.isEmpty()) continue
+                    newIds.add(nid)
                     val sig = "\${n.optInt("radius", 200)}_\${n.optString("triggerOn", "enter")}_\${n.optDouble("latitude", 0.0)}_\${n.optDouble("longitude", 0.0)}_\${n.optString("title", "")}_\${n.optString("description", "")}_\${n.optString("customMessage", "")}"
-                    if (!oldMap.containsKey(nid) || oldMap[nid] != sig) {
-                        val cleanNid = nid.removePrefix("loc_").removePrefix("rem_")
-                        for (sfx in listOf(nid, cleanNid, "loc_\$cleanNid", "rem_\$cleanNid")) {
-                            distanceHistoryMap.remove(sfx)
-                            lastMoveRefDistMap.remove(sfx)
-                            lastInwardMoveTimeMap.remove(sfx)
-                            lastOutwardMoveTimeMap.remove(sfx)
-                            minDistInsideMap.remove(sfx)
-                            maxDistApproachMap.remove(sfx)
-                            startedOutsideMap.remove(sfx)
-                            outsideSampleCountMap.remove(sfx)
-                            insideSampleCountMap.remove(sfx)
-                            exitAntiBounceUntilMap.remove(sfx)
-                            exitOscillationCountMap.remove(sfx)
-                            exitOutwardSampleCountMap.remove(sfx)
-                            fivePctInsideSampleCountMap.remove(sfx)
-                            wasInFivePctForExitMap.remove(sfx)
-                            lastExitAlertEmittedTimeMap.remove(sfx)
-                            val prefix = "\${sfx}_"
-                            for (k in lastPhaseWakeTimestampMap.keys().toList()) {
-                                if (k.startsWith(prefix)) lastPhaseWakeTimestampMap.remove(k)
-                            }
-                            for (k in wokenAlertPhaseSet.toList()) {
-                                if (k.startsWith(prefix)) wokenAlertPhaseSet.remove(k)
-                            }
-                            editor.remove("inside_\$sfx")
-                            editor.remove("armed_exit_\$sfx")
-                            editor.remove("sonar_done_\$sfx")
-                            editor.remove("u10m_\$sfx")
-                            editor.remove("last_trig_\$sfx")
-                            editor.remove("last_u10m_trig_\$sfx")
-                            editor.remove("five_hz_start_\$sfx")
-                            editor.remove("banner_start_\$sfx")
-                            editor.remove("banner_text_\$sfx")
-                            editor.remove("entry_toast_start_\$sfx")
-                            editor.remove("completed_cycle_\$sfx")
-                            editor.remove("latched_mode_\$sfx")
-                            editor.remove("paused_until_\$sfx")
-                            editor.remove("cooldown_until_\$sfx")
-                            editor.remove("zd_state_\$sfx")
-                            editor.remove("zd_ui_done_\$sfx")
-                        }
+                    val configChanged = !oldMap.containsKey(nid) || oldMap[nid] != sig
+                    if (configChanged) {
+                        clearNativeKeysForItem(nid)
                     }
                     if (nid == activeGeofenceItemId) {
                         activeItemStillPresent = true
+                        if (configChanged) {
+                            activeItemConfigChanged = true
+                        }
                         activeGeofenceTitle = n.optString("title", activeGeofenceTitle)
                         activeGeofenceRadius = n.optInt("radius", activeGeofenceRadius).coerceAtLeast(20)
                         activeGeofenceLat = n.optDouble("latitude", activeGeofenceLat)
@@ -16169,7 +15135,23 @@ class YaadGeofenceService : Service(), LocationListener {
                     }
                 }
 
-                if (activeGeofenceItemId.isNotEmpty() && (!enabled || !activeItemStillPresent)) {
+                // Prune SharedPreferences and runtime maps for ALL removed/deleted/completed/backup-replaced items
+                for (oldId in oldMap.keys) {
+                    if (!newIds.contains(oldId)) {
+                        clearNativeKeysForItem(oldId)
+                    }
+                }
+
+                if (!enabled || itemsArr.length() == 0) {
+                    minimizedGeofenceItemMap.clear()
+                    lastPhaseWakeTimestampMap.clear()
+                    wokenAlertPhaseSet.clear()
+                    editor.remove("minimized_bubble___global__")
+                    val oldNotifId = activeGeofenceNotificationId
+                    stopGeofenceAudio(context, oldNotifId)
+                    cancelAllGeofenceAlertNotifications(context)
+                    YaadAlarmPopupActivity.dismissIfMatching(Int.MIN_VALUE)
+                } else if (activeGeofenceItemId.isNotEmpty() && (!activeItemStillPresent || activeItemConfigChanged)) {
                     val oldNotifId = activeGeofenceNotificationId
                     stopGeofenceAudio(context, oldNotifId)
                     YaadAlarmPopupActivity.dismissIfMatching(oldNotifId)

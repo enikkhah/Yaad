@@ -18,7 +18,6 @@ interface LivePolarRadarProps {
   mode: 'enter' | 'exit';
   is5Hz?: boolean;
   isVisualOnly?: boolean;
-  pingBeat?: number;
   language?: 'fa' | 'en';
 }
 
@@ -68,9 +67,21 @@ export const LivePolarRadar: React.FC<LivePolarRadarProps> = ({
   mode,
   is5Hz = false,
   isVisualOnly = false,
-  pingBeat = 0,
   language = 'fa',
 }) => {
+  const [internalPingBeat, setInternalPingBeat] = useState<number>(0);
+
+  useEffect(() => {
+    if (isVisualOnly || is5Hz || typeof window === 'undefined') return;
+    const handleSonarPing = () => {
+      setInternalPingBeat((prev) => prev + 1);
+    };
+    window.addEventListener('yaad:sonar-ping', handleSonarPing);
+    return () => {
+      window.removeEventListener('yaad:sonar-ping', handleSonarPing);
+    };
+  }, [isVisualOnly, is5Hz]);
+
   const isEn = language === 'en';
   const safeRadius = Math.max(20, radiusMeters || 200);
   const safeDist = Math.max(0, Math.round(distanceMeters));
@@ -473,7 +484,7 @@ export const LivePolarRadar: React.FC<LivePolarRadarProps> = ({
               <>
                 {/* Outer Pulsing Sonar Wave Ring */}
                 <circle
-                  key={`radar-wave-1-${is5Hz ? '5hz' : pingBeat}`}
+                  key={`radar-wave-1-${is5Hz ? '5hz' : internalPingBeat}`}
                   cx="0"
                   cy="0"
                   r="14"

@@ -420,6 +420,9 @@ export default function App() {
       const isOccasionsEmpty = curOccasions.length === 0;
 
       let restoredAny = false;
+      let finalReminders = curReminders;
+      let finalLocations = curLocations;
+      let restoredGeofenceData = false;
 
       // Merge or restore reminders from backup if local state is empty or backup has additional items
       if (Array.isArray(backup.reminders) && backup.reminders.length > 0) {
@@ -442,12 +445,15 @@ export default function App() {
           });
         if (cleanReminders.length > 0) {
           if (isRemindersEmpty) {
+            finalReminders = cleanReminders;
+            remindersRef.current = cleanReminders;
             setReminders(cleanReminders);
             try {
               localStorage.setItem(REMINDERS_STORAGE_KEY, JSON.stringify(cleanReminders));
               syncAllRemindersWithLocalNotifications(cleanReminders, settingsRef.current).catch(() => {});
             } catch {}
             restoredAny = true;
+            restoredGeofenceData = true;
           } else {
             const byId = new Map<string, Reminder>(cleanReminders.map((r: Reminder) => [r.id, r]));
             const existingIds = new Set(curReminders.map((r) => r.id));
@@ -463,12 +469,15 @@ export default function App() {
             });
             if (missing.length > 0 || unDeletedCount > 0) {
               const merged = [...missing, ...updatedExisting];
+              finalReminders = merged;
+              remindersRef.current = merged;
               setReminders(merged);
               try {
                 localStorage.setItem(REMINDERS_STORAGE_KEY, JSON.stringify(merged));
                 syncAllRemindersWithLocalNotifications(merged, settingsRef.current).catch(() => {});
               } catch {}
               restoredAny = true;
+              restoredGeofenceData = true;
             }
           }
         }
@@ -480,6 +489,7 @@ export default function App() {
         );
         if (cleanIdeas.length > 0) {
           if (isIdeasEmpty) {
+            ideasRef.current = cleanIdeas;
             setIdeas(cleanIdeas);
             try {
               localStorage.setItem(IDEAS_STORAGE_KEY, JSON.stringify(cleanIdeas));
@@ -500,6 +510,7 @@ export default function App() {
             });
             if (missing.length > 0 || unDeletedCount > 0) {
               const merged = [...missing, ...updatedExisting];
+              ideasRef.current = merged;
               setIdeas(merged);
               try {
                 localStorage.setItem(IDEAS_STORAGE_KEY, JSON.stringify(merged));
@@ -517,11 +528,14 @@ export default function App() {
         );
         if (cleanLocations.length > 0) {
           if (isLocationsEmpty) {
+            finalLocations = cleanLocations;
+            savedLocationsRef.current = cleanLocations;
             setSavedLocations(cleanLocations);
             try {
               localStorage.setItem(LOCATIONS_STORAGE_KEY, JSON.stringify(cleanLocations));
             } catch {}
             restoredAny = true;
+            restoredGeofenceData = true;
           } else {
             const byId = new Map<string, SavedLocation>(cleanLocations.map((l: SavedLocation) => [l.id, l]));
             const existingIds = new Set(curLocations.map((l) => l.id));
@@ -539,11 +553,14 @@ export default function App() {
             });
             if (missing.length > 0 || unDeletedCount > 0) {
               const merged = [...missing, ...updatedExisting];
+              finalLocations = merged;
+              savedLocationsRef.current = merged;
               setSavedLocations(merged);
               try {
                 localStorage.setItem(LOCATIONS_STORAGE_KEY, JSON.stringify(merged));
               } catch {}
               restoredAny = true;
+              restoredGeofenceData = true;
             }
           }
         }
@@ -560,6 +577,7 @@ export default function App() {
         );
         if (cleanOccasions.length > 0) {
           if (isOccasionsEmpty) {
+            occasionsRef.current = cleanOccasions;
             setOccasions(cleanOccasions);
             try {
               localStorage.setItem(OCCASIONS_STORAGE_KEY, JSON.stringify(cleanOccasions));
@@ -580,6 +598,7 @@ export default function App() {
             });
             if (missing.length > 0 || unDeletedCount > 0) {
               const merged = [...missing, ...updatedExisting];
+              occasionsRef.current = merged;
               setOccasions(merged);
               try {
                 localStorage.setItem(OCCASIONS_STORAGE_KEY, JSON.stringify(merged));
@@ -596,13 +615,40 @@ export default function App() {
           localStorage.getItem(USER_EXPLICIT_LANG_KEY) === 'true';
         const userExplicitFontSize =
           localStorage.getItem(USER_EXPLICIT_FONTSIZE_KEY) === 'true';
-        setSettings((prev) => ({
-          ...prev,
+        const nextSettings = {
+          ...settingsRef.current,
           ...backup.settings,
           // Keep Persian ('fa') and font size 16 as default after fresh install unless user explicitly changed them
           language: userExplicitLang ? backup.settings.language || 'fa' : 'fa',
           fontSize: userExplicitFontSize ? backup.settings.fontSize || 16 : 16,
-        }));
+        };
+        settingsRef.current = nextSettings;
+        setSettings(nextSettings);
+      }
+
+      if (restoredAny && restoredGeofenceData) {
+        resetGeofenceProximityState();
+        setGeofenceMinimizedState(undefined, false, false);
+        stopSubmarineSonarLoop();
+        setActiveGeofenceAlerts([]);
+
+        const hasRestoredActiveGeofences =
+          finalReminders.some(
+            (r) => !r.deletedAt && r.status !== 'completed' && r.geofence?.enabled
+          ) || finalLocations.some((l) => !l.deletedAt && l.geofence?.enabled);
+
+        if (hasRestoredActiveGeofences && proEntitlementRef.current.hasProAccess && !isGeofenceActiveRef.current) {
+          isGeofenceActiveRef.current = true;
+          setIsGeofenceActive(true);
+          setGeofenceTrackingEnabled(true);
+        }
+
+        syncGeofencesWithNativeAndroid(
+          isGeofenceActiveRef.current,
+          finalReminders,
+          finalLocations,
+          settingsRef.current?.language || 'fa'
+        );
       }
 
       if (restoredAny) {
@@ -978,6 +1024,8 @@ export default function App() {
     closeTopModalRef.current = closeTopModal;
   }, [closeTopModal]);
 
+  const ignoringNextModalPopstateRef = useRef(false);
+
   useEffect(() => {
     // A. Android Capacitor Native Hardware Back Button
     let capacitorListener: { remove: () => void } | null = null;
@@ -1008,6 +1056,10 @@ export default function App() {
 
     // C. Browser History popstate (Phone browser back button or PWA back gesture)
     const handlePopState = () => {
+      if (ignoringNextModalPopstateRef.current) {
+        ignoringNextModalPopstateRef.current = false;
+        return;
+      }
       closeTopModalRef.current();
     };
     window.addEventListener('popstate', handlePopState);
@@ -1037,6 +1089,7 @@ export default function App() {
       window.history.pushState({ yaadModal: true }, '');
     } else if (!isAnyModalCurrentlyOpen && prevModalOpenRef.current) {
       if (window.history.state?.yaadModal) {
+        ignoringNextModalPopstateRef.current = true;
         window.history.back();
       }
     }
@@ -1440,16 +1493,13 @@ export default function App() {
       }
       stopSubmarineSonarLoop();
       stopAlarmRinging();
-      if (rawId) {
-        pauseGeofenceAlertTemporarily(rawId, 'edit');
-      }
       setShowSplash(false);
       setAppVisible(true);
       setIsCreateChoiceOpen(false);
       setActiveAlarmReminder(null);
-      setActiveGeofenceAlert(null);
 
       if (!rawId) {
+        setActiveGeofenceAlerts([]);
         setActiveMainTab('reminders');
         return;
       }
@@ -1477,6 +1527,10 @@ export default function App() {
           }
         }
         if (foundRem) {
+          pauseGeofenceAlertTemporarily(rawId, 'edit');
+          setActiveGeofenceAlerts((prev) =>
+            prev.filter((item) => item.targetId.replace(/^(rem_|loc_)+/, '') !== strippedId)
+          );
           setEditingReminder(foundRem);
           setFocusGeofenceRadius(true);
           setIsFormOpen(true);
@@ -1498,6 +1552,10 @@ export default function App() {
           }
         }
         if (foundLoc) {
+          pauseGeofenceAlertTemporarily(rawId, 'edit');
+          setActiveGeofenceAlerts((prev) =>
+            prev.filter((item) => item.targetId.replace(/^(rem_|loc_)+/, '') !== strippedId)
+          );
           setEditingLocation(foundLoc);
           setFocusGeofenceRadius(true);
           setIsLocationModalOpen(true);
@@ -1997,7 +2055,7 @@ export default function App() {
       const recoveredRecurringMap = new Map<string, Reminder>();
       const SIMULTANEOUS_WINDOW_MS = 30 * 1000; // 30s lookahead window to bundle near-simultaneous reminders together
 
-      reminders.forEach((r) => {
+      remindersRef.current.forEach((r) => {
         // Check if this reminder was actioned recently (e.g. Done, Snooze, or Stop via notification)
         const lastActionTime = recentNotificationActionsRef.current.get(r.id) || r.lastActionAt || 0;
         const isRecentlyActioned = (now - lastActionTime) < 300000; // 5 min protection window
@@ -2056,6 +2114,7 @@ export default function App() {
         });
         setReminders((prev) => {
           const next = prev.map((item) => recoveredRecurringMap.get(item.id) || item);
+          remindersRef.current = next;
           try {
             localStorage.setItem(REMINDERS_STORAGE_KEY, JSON.stringify(next));
           } catch {}
@@ -2067,7 +2126,7 @@ export default function App() {
       if (newlyDueBundle.length > 0) {
         lastTimeStateUpdateRef.current = now;
         setCurrentTime(now);
-        reminders.forEach((candidate) => {
+        remindersRef.current.forEach((candidate) => {
           if (
             candidate.deletedAt ||
             candidate.status === 'completed' ||
@@ -2097,7 +2156,7 @@ export default function App() {
         ]);
         triggerOutOfAppPersistentNotification(
           combinedBundle[0],
-          settings,
+          settingsRef.current,
           undefined,
           combinedBundle
         ).catch(() => {});
@@ -2165,17 +2224,28 @@ export default function App() {
 
     // Unthrottled Web Worker timer (1000ms) so background tabs / minimized windows trigger notifications in <= 1s
     let worker: Worker | null = null;
+    let workerUrl: string | null = null;
     try {
       const blob = new Blob(
         ['setInterval(() => postMessage("tick"), 1000);'],
         { type: 'application/javascript' }
       );
-      worker = new Worker(URL.createObjectURL(blob));
+      workerUrl = URL.createObjectURL(blob);
+      worker = new Worker(workerUrl);
+      URL.revokeObjectURL(workerUrl);
+      workerUrl = null;
       worker.onmessage = () => {
         checkAlarms(false);
       };
     } catch {
-      // Worker fallback
+      if (workerUrl) {
+        try {
+          URL.revokeObjectURL(workerUrl);
+        } catch {
+          // ignore
+        }
+        workerUrl = null;
+      }
     }
 
     return () => {
@@ -2187,7 +2257,7 @@ export default function App() {
         worker.terminate();
       }
     };
-  }, [reminders, sortAlarmBundle, upsertBundledAlarmReminders]);
+  }, [sortAlarmBundle, upsertBundledAlarmReminders]);
 
   const verifyGpsTurnedOnForGeofence = useCallback(async (): Promise<boolean> => {
     try {
@@ -2575,12 +2645,16 @@ export default function App() {
           a.id !== b.id ||
           a.targetId !== b.targetId ||
           a.scenarioPhase !== b.scenarioPhase ||
+          a.triggerType !== b.triggerType ||
+          a.triggerOn !== b.triggerOn ||
           a.initialDistance !== b.initialDistance ||
+          a.targetDistance !== b.targetDistance ||
           a.radius !== b.radius ||
           a.isVisualOnly !== b.isVisualOnly ||
           a.isAudioMuted !== b.isAudioMuted ||
           a.phaseRemainingSeconds !== b.phaseRemainingSeconds ||
           a.visualBannerMessage !== b.visualBannerMessage ||
+          a.entryToastMessage !== b.entryToastMessage ||
           a.entryToastRemainingSeconds !== b.entryToastRemainingSeconds
         ) {
           return false;
@@ -2841,6 +2915,7 @@ export default function App() {
     let isMounted = true;
     let timerId: any = null;
     let watchId: number | null = null;
+    let lastReceivedFixMs = 0;
 
     const handlePositionUpdate = (pos: GeolocationPosition) => {
       if (!isMounted) return;
@@ -2849,6 +2924,7 @@ export default function App() {
         return;
       }
       deviceGpsEnabledRef.current = true;
+      lastReceivedFixMs = Date.now();
       const userPos: UserPosition = {
         latitude: pos.coords.latitude,
         longitude: pos.coords.longitude,
@@ -2870,6 +2946,7 @@ export default function App() {
         typeof customEv.detail.latitude === 'number' &&
         typeof customEv.detail.longitude === 'number'
       ) {
+        lastReceivedFixMs = Date.now();
         evaluateUserPositionAgainstAllGeofences({
           latitude: customEv.detail.latitude,
           longitude: customEv.detail.longitude,
@@ -2881,7 +2958,7 @@ export default function App() {
     };
     window.addEventListener('yaad:native-location', handleNativeLocationEvent);
 
-    const runGeofenceCheck = async () => {
+    const runGeofenceCheck = async (forceCurrentPosition: boolean = false) => {
       const syncGps = isDeviceGpsCurrentlyOnSync();
       if (syncGps === false) {
         deviceGpsEnabledRef.current = false;
@@ -2892,8 +2969,17 @@ export default function App() {
         }
         if (isMounted) {
           if (timerId) clearTimeout(timerId);
-          timerId = setTimeout(runGeofenceCheck, 5000);
+          timerId = setTimeout(() => runGeofenceCheck(false), 5000);
         }
+        return;
+      }
+      if (!forceCurrentPosition && isNativeAndroidApp() && Date.now() - lastReceivedFixMs < 2500) {
+        const cachedPos = currentUserPositionRef.current || getLastKnownPosition();
+        const nextInterval = cachedPos
+          ? getAdaptivePollingInterval(cachedPos, remindersRef.current, savedLocationsRef.current)
+          : 2000;
+        if (timerId) clearTimeout(timerId);
+        timerId = setTimeout(() => runGeofenceCheck(false), nextInterval);
         return;
       }
       if (navigator.permissions && navigator.permissions.query) {
@@ -2925,7 +3011,7 @@ export default function App() {
             savedLocationsRef.current
           );
           if (timerId) clearTimeout(timerId);
-          timerId = setTimeout(runGeofenceCheck, nextInterval);
+          timerId = setTimeout(() => runGeofenceCheck(false), nextInterval);
         },
         (err) => {
           if (!isMounted) return;
@@ -2938,13 +3024,13 @@ export default function App() {
             }
           }
           if (timerId) clearTimeout(timerId);
-          timerId = setTimeout(runGeofenceCheck, 10000);
+          timerId = setTimeout(() => runGeofenceCheck(false), 10000);
         },
         { enableHighAccuracy: true, timeout: 5000, maximumAge: 0 }
       );
     };
 
-    // Start continuous watchPosition alongside 1s polling for <2s boundary detection
+    // Start continuous watchPosition alongside fallback polling for <2s boundary detection
     try {
       watchId = navigator.geolocation.watchPosition(
         (pos) => {
@@ -2964,7 +3050,7 @@ export default function App() {
     // Re-check immediately when app returns from background or visibility changes
     const handleVisibilityOrAppResume = () => {
       if (isMounted) {
-        runGeofenceCheck();
+        runGeofenceCheck(true);
       }
     };
     document.addEventListener('visibilitychange', handleVisibilityOrAppResume);
@@ -2972,7 +3058,7 @@ export default function App() {
     try {
       CapacitorApp.addListener('appStateChange', () => {
         if (isMounted) {
-          runGeofenceCheck();
+          runGeofenceCheck(true);
         }
       })
         .then((sub) => {
@@ -2984,7 +3070,7 @@ export default function App() {
     }
 
     // Initial check
-    runGeofenceCheck();
+    runGeofenceCheck(true);
 
     return () => {
       isMounted = false;
@@ -3097,6 +3183,8 @@ export default function App() {
       openProPaywall('geofence');
       return;
     }
+    const lang = settingsRef.current.language || 'fa';
+    const isEnLang = lang === 'en';
     resetGeofenceProximityState(locationId);
     const nextLocations = savedLocationsRef.current.map((loc) => {
       if (loc.id !== locationId) return loc;
@@ -3109,8 +3197,8 @@ export default function App() {
       }
       showSyncNotification(
         willBeActive
-          ? (isEn ? `Geofence activated for ${loc.title}` : `حصار مکانی ${loc.title} فعال شد`)
-          : (isEn ? `Geofence paused for ${loc.title}` : `حصار مکانی ${loc.title} متوقف شد`)
+          ? (isEnLang ? `Geofence activated for ${loc.title}` : `حصار مکانی ${loc.title} فعال شد`)
+          : (isEnLang ? `Geofence paused for ${loc.title}` : `حصار مکانی ${loc.title} متوقف شد`)
       );
       return {
         ...loc,
@@ -3128,6 +3216,25 @@ export default function App() {
     const toggledLoc = nextLocations.find((l) => l.id === locationId);
     if (toggledLoc?.geofence?.enabled) {
       activateGeofenceMonitoringFlow(remindersRef.current, nextLocations);
+    } else {
+      const cleanId = locationId.replace(/^(loc_|rem_)/, '');
+      acknowledgeGeofenceAlert(cleanId, true);
+      setActiveGeofenceAlerts((prevList) => {
+        const remaining = prevList.filter((item) => {
+          const itemClean = item.targetId.replace(/^(loc_|rem_)/, '');
+          return itemClean !== cleanId && item.targetId !== locationId;
+        });
+        if (remaining.length === 0) {
+          stopSubmarineSonarLoop();
+        }
+        return remaining.length === prevList.length ? prevList : remaining;
+      });
+      syncGeofencesWithNativeAndroid(
+        isGeofenceActiveRef.current,
+        remindersRef.current,
+        nextLocations,
+        lang
+      );
     }
   };
 
@@ -3158,15 +3265,12 @@ export default function App() {
     savedLocationsRef.current = nextLocations;
     setSavedLocations(nextLocations);
 
-    const updatedLoc = nextLocations.find((l) => l.id === locationId);
-    if (updatedLoc?.geofence?.enabled) {
-      syncGeofencesWithNativeAndroid(
-        isGeofenceActiveRef.current,
-        remindersRef.current,
-        nextLocations,
-        settingsRef.current.language || 'fa'
-      );
-    }
+    syncGeofencesWithNativeAndroid(
+      isGeofenceActiveRef.current,
+      remindersRef.current,
+      nextLocations,
+      settingsRef.current.language || 'fa'
+    );
   };
 
   // Google sign in / out handlers (Web/PWA only; disabled on native Android APK)
@@ -3249,14 +3353,7 @@ export default function App() {
       });
     }
 
-    // If geofence is enabled, ensure location permission & device GPS are active and enable geofence tracking
-    if (data.geofence?.enabled) {
-      resetGeofenceProximityState(editingReminder?.id);
-      isGeofenceActiveRef.current = true;
-      setIsGeofenceActive(true);
-      setGeofenceTrackingEnabled(true);
-      activateGeofenceMonitoringFlow();
-    }
+    const curSettings = settingsRef.current;
 
     // Optional Google Calendar sync (Web/PWA only)
     if (!isNativeAndroidApp() && syncGoogle && googleToken) {
@@ -3277,9 +3374,12 @@ export default function App() {
     }
 
     if (editingReminder) {
-      triggeredAlarmsRef.current.delete(editingReminder.id);
-      recentNotificationActionsRef.current.delete(editingReminder.id);
-      resetGeofenceProximityState(editingReminder.id);
+      const editedId = editingReminder.id;
+      const cleanId = editedId.replace(/^(loc_|rem_)/, '');
+      triggeredAlarmsRef.current.delete(editedId);
+      recentNotificationActionsRef.current.delete(editedId);
+      resetGeofenceProximityState(editedId);
+
       const updatedReminder: Reminder = {
         ...editingReminder,
         ...data,
@@ -3290,27 +3390,37 @@ export default function App() {
       };
 
       // Reschedule Android Local Notification
-      rescheduleReminderNotification(editingReminder.id, updatedReminder, settings).catch(() => {});
+      rescheduleReminderNotification(editedId, updatedReminder, curSettings).catch(() => {});
 
       const nextReminders = remindersRef.current.map((r) =>
-        r.id === editingReminder.id ? updatedReminder : r
+        r.id === editedId ? updatedReminder : r
       );
       remindersRef.current = nextReminders;
       setReminders(nextReminders);
 
-      syncGeofencesWithNativeAndroid(
-        Boolean(isGeofenceActive || updatedReminder.geofence?.enabled),
-        nextReminders,
-        savedLocationsRef.current,
-        settings.language
-      );
-
-      // Apply changes immediately to any active geofence alert or re-evaluate against current position
-      const latestPos = currentUserPositionRef.current || getLastKnownPosition();
-      if (latestPos) {
-        setTimeout(() => {
-          evaluateUserPositionAgainstAllGeofences(latestPos, true);
-        }, 30);
+      if (updatedReminder.geofence?.enabled) {
+        isGeofenceActiveRef.current = true;
+        setIsGeofenceActive(true);
+        setGeofenceTrackingEnabled(true);
+        activateGeofenceMonitoringFlow(nextReminders, savedLocationsRef.current);
+      } else {
+        acknowledgeGeofenceAlert(cleanId, true);
+        setActiveGeofenceAlerts((prevList) => {
+          const remaining = prevList.filter((item) => {
+            const itemClean = item.targetId.replace(/^(loc_|rem_)/, '');
+            return itemClean !== cleanId && item.targetId !== editedId;
+          });
+          if (remaining.length === 0) {
+            stopSubmarineSonarLoop();
+          }
+          return remaining.length === prevList.length ? prevList : remaining;
+        });
+        syncGeofencesWithNativeAndroid(
+          isGeofenceActiveRef.current,
+          nextReminders,
+          savedLocationsRef.current,
+          curSettings.language || 'fa'
+        );
       }
 
       setEditingReminder(null);
@@ -3328,7 +3438,7 @@ export default function App() {
       };
 
       // Schedule Android Local Notification
-      scheduleReminderNotification(newReminder, settings).catch(() => {});
+      scheduleReminderNotification(newReminder, curSettings).catch(() => {});
 
       const nextReminders = [newReminder, ...remindersRef.current];
       remindersRef.current = nextReminders;
@@ -3336,18 +3446,11 @@ export default function App() {
       triggerReviewFlow({ delayMs: 800 }).catch(() => {});
 
       if (newReminder.geofence?.enabled) {
-        syncGeofencesWithNativeAndroid(
-          true,
-          nextReminders,
-          savedLocationsRef.current,
-          settings.language
-        );
-        const latestPos = currentUserPositionRef.current || getLastKnownPosition();
-        if (latestPos) {
-          setTimeout(() => {
-            evaluateUserPositionAgainstAllGeofences(latestPos, true);
-          }, 30);
-        }
+        resetGeofenceProximityState(newId);
+        isGeofenceActiveRef.current = true;
+        setIsGeofenceActive(true);
+        setGeofenceTrackingEnabled(true);
+        activateGeofenceMonitoringFlow(nextReminders, savedLocationsRef.current);
       }
     }
     if (!stayOnCurrentTab && activeMainTab === 'reminders') {
@@ -3453,15 +3556,10 @@ export default function App() {
       openProPaywall('locations');
       return;
     }
-    if (newLocData.geofence?.enabled) {
-      resetGeofenceProximityState(editingLocation?.id);
-      isGeofenceActiveRef.current = true;
-      setIsGeofenceActive(true);
-      setGeofenceTrackingEnabled(true);
-      activateGeofenceMonitoringFlow();
-    }
+    const curSettings = settingsRef.current;
     if (editingLocation) {
       const editedId = editingLocation.id;
+      const cleanId = editedId.replace(/^(loc_|rem_)/, '');
       const updatedLoc: SavedLocation = { ...editingLocation, ...newLocData };
       resetGeofenceProximityState(editedId);
 
@@ -3471,23 +3569,33 @@ export default function App() {
       savedLocationsRef.current = nextLocations;
       setSavedLocations(nextLocations);
 
-      syncGeofencesWithNativeAndroid(
-        Boolean(isGeofenceActive || updatedLoc.geofence?.enabled),
-        remindersRef.current,
-        nextLocations,
-        settings.language
-      );
-
-      // Immediately propagate changes to the active geofence alert and re-evaluate against latest position
-      const latestPos = currentUserPositionRef.current || getLastKnownPosition();
-      if (latestPos) {
-        setTimeout(() => {
-          evaluateUserPositionAgainstAllGeofences(latestPos, true);
-        }, 30);
+      if (updatedLoc.geofence?.enabled) {
+        isGeofenceActiveRef.current = true;
+        setIsGeofenceActive(true);
+        setGeofenceTrackingEnabled(true);
+        activateGeofenceMonitoringFlow(remindersRef.current, nextLocations);
+      } else {
+        acknowledgeGeofenceAlert(cleanId, true);
+        setActiveGeofenceAlerts((prevList) => {
+          const remaining = prevList.filter((item) => {
+            const itemClean = item.targetId.replace(/^(loc_|rem_)/, '');
+            return itemClean !== cleanId && item.targetId !== editedId;
+          });
+          if (remaining.length === 0) {
+            stopSubmarineSonarLoop();
+          }
+          return remaining.length === prevList.length ? prevList : remaining;
+        });
+        syncGeofencesWithNativeAndroid(
+          isGeofenceActiveRef.current,
+          remindersRef.current,
+          nextLocations,
+          curSettings.language || 'fa'
+        );
       }
 
       setEditingLocation(null);
-      showSyncNotification(settings.language === 'en' ? 'Location updated successfully.' : 'موقعیت مکانی با موفقیت ویرایش شد.');
+      showSyncNotification(curSettings.language === 'en' ? 'Location updated successfully.' : 'موقعیت مکانی با موفقیت ویرایش شد.');
     } else {
       const newLocation: SavedLocation = {
         ...newLocData,
@@ -3500,21 +3608,13 @@ export default function App() {
       setSavedLocations(nextLocations);
 
       if (newLocation.geofence?.enabled) {
-        syncGeofencesWithNativeAndroid(
-          true,
-          remindersRef.current,
-          nextLocations,
-          settings.language
-        );
-        const latestPos = currentUserPositionRef.current || getLastKnownPosition();
-        if (latestPos) {
-          setTimeout(() => {
-            evaluateUserPositionAgainstAllGeofences(latestPos, true);
-          }, 30);
-        }
+        isGeofenceActiveRef.current = true;
+        setIsGeofenceActive(true);
+        setGeofenceTrackingEnabled(true);
+        activateGeofenceMonitoringFlow(remindersRef.current, nextLocations);
       }
 
-      showSyncNotification(settings.language === 'en' ? 'Location saved successfully.' : 'موقعیت مکانی با موفقیت ذخیره شد.');
+      showSyncNotification(curSettings.language === 'en' ? 'Location saved successfully.' : 'موقعیت مکانی با موفقیت ذخیره شد.');
 
       // If user checked "ثبت همزمان در لیست یادآورها"
       if (alsoCreateReminder) {
@@ -3522,8 +3622,8 @@ export default function App() {
         const reminderPayload: Reminder = {
           id: remId,
           notificationId: getNotificationId(remId),
-          title: settings.language === 'en' ? `Visit place: ${newLocData.title}` : `مراجعه به مکان: ${newLocData.title}`,
-          description: `${newLocData.description ? newLocData.description + '\n' : ''}${settings.language === 'en' ? 'Google Maps link:' : 'لینک گوگل مپ:'} ${newLocData.googleMapsUrl}`,
+          title: curSettings.language === 'en' ? `Visit place: ${newLocData.title}` : `مراجعه به مکان: ${newLocData.title}`,
+          description: `${newLocData.description ? newLocData.description + '\n' : ''}${curSettings.language === 'en' ? 'Google Maps link:' : 'لینک گوگل مپ:'} ${newLocData.googleMapsUrl}`,
           category: 'work',
           priority: 'medium',
           dueTimestamp: Date.now() + 3600000 * 2, // 2 hours from now
@@ -3535,7 +3635,7 @@ export default function App() {
           voiceReadAloud: false,
           imageUrl: newLocData.photoUrl,
         };
-        scheduleReminderNotification(reminderPayload, settings).catch(() => {});
+        scheduleReminderNotification(reminderPayload, curSettings).catch(() => {});
         const nextReminders = [reminderPayload, ...remindersRef.current];
         remindersRef.current = nextReminders;
         setReminders(nextReminders);
@@ -3785,7 +3885,33 @@ export default function App() {
       console.warn('[handleRestoreData] Error writing to localStorage:', err);
     }
 
-    // 3. Update React states
+    // 3. Synchronize refs, clear stale geofence runtime states, and update React states
+    remindersRef.current = finalReminders;
+    ideasRef.current = finalIdeas;
+    savedLocationsRef.current = finalLocations;
+    occasionsRef.current = finalOccasions;
+    settingsRef.current = finalSettings;
+
+    resetGeofenceProximityState();
+    setGeofenceMinimizedState(undefined, false, false);
+    stopSubmarineSonarLoop();
+    setActiveGeofenceAlerts([]);
+
+    const hasRestoredActiveGeofences =
+      finalReminders.some(
+        (r) => !r.deletedAt && r.status !== 'completed' && r.geofence?.enabled
+      ) || finalLocations.some((l) => !l.deletedAt && l.geofence?.enabled);
+
+    let nextGeofenceActive = isGeofenceActiveRef.current;
+    if (hasRestoredActiveGeofences && proEntitlementRef.current.hasProAccess) {
+      nextGeofenceActive = true;
+    } else if (mode === 'replace' && !hasRestoredActiveGeofences) {
+      nextGeofenceActive = false;
+    }
+    isGeofenceActiveRef.current = nextGeofenceActive;
+    setIsGeofenceActive(nextGeofenceActive);
+    setGeofenceTrackingEnabled(nextGeofenceActive);
+
     setReminders(finalReminders);
     setIdeas(finalIdeas);
     setSavedLocations(finalLocations);
@@ -3803,14 +3929,23 @@ export default function App() {
       { forceReplace: mode === 'replace' }
     ).catch(() => {});
 
-    // 4. Re-schedule local notifications for all pending restored reminders
+    // 4. Re-schedule local notifications and sync restored geofences immediately with Native Android
     syncAllRemindersWithLocalNotifications(finalReminders, finalSettings).catch(() => {});
+    syncGeofencesWithNativeAndroid(
+      nextGeofenceActive,
+      finalReminders,
+      finalLocations,
+      finalSettings.language || 'fa'
+    );
+    if (!shouldReload && nextGeofenceActive && hasRestoredActiveGeofences) {
+      activateGeofenceMonitoringFlow(finalReminders, finalLocations);
+    }
 
     // 5. Success toast
     const totalCount =
       finalReminders.length + finalIdeas.length + finalLocations.length + finalOccasions.length;
     showSyncNotification(
-      settingsRef.current?.language === 'en'
+      finalSettings.language === 'en'
         ? `Data restored successfully (${totalCount} items).`
         : `داده‌ها با موفقیت بازیابی و در حافظه ذخیره شدند (${toPersianDigits(totalCount)} مورد).`
     );
@@ -3834,51 +3969,71 @@ export default function App() {
     cancelReminderNotification(id).catch(() => {});
     dismissDeliveredNotifications(id).catch(() => {});
 
-    setReminders((prev) => {
-      const updated = prev.map((r) => {
-        if (r.id === id) {
-          // If recurring reminder is being marked completed, advance to next recurrence (unless recurrenceCount reached 1)
-          const hasRemainingRepeats = r.recurrenceCount === undefined || r.recurrenceCount > 1;
-          if (r.recurrence && r.recurrence !== 'none' && hasRemainingRepeats) {
-            const nextDue = getNextRecurrenceTimestamp(r, Date.now());
-            if (nextDue) {
-              const recurringUpdated: Reminder = {
-                ...r,
-                dueTimestamp: nextDue,
-                recurrenceCount: r.recurrenceCount && r.recurrenceCount > 1 ? r.recurrenceCount - 1 : undefined,
-                status: 'pending',
-                completedAt: undefined,
-                postponeCount: 0,
-                acknowledged: false,
-                lastActionAt: Date.now(),
-              };
-              // Schedule next recurrence in Android Local Notifications
-              scheduleReminderNotification(recurringUpdated, settings).catch(() => {});
-
-              showSyncNotification(`✓ انجام شد! نوبت بعدی برای ${formatJalaliFull(nextDue)} زمان‌بندی شد.`);
-              return recurringUpdated;
-            }
-          }
-
-          // Non-recurring or completed custom dates
-          return {
-            ...r,
-            status: 'completed' as ReminderStatus,
-            completedAt: Date.now(),
-            acknowledged: true,
-            lastActionAt: Date.now(),
-          };
-        }
-        return r;
+    resetGeofenceProximityState(id);
+    const cleanId = id.replace(/^(loc_|rem_)/, '');
+    acknowledgeGeofenceAlert(cleanId, true);
+    setActiveGeofenceAlerts((prevList) => {
+      const remaining = prevList.filter((item) => {
+        const itemClean = item.targetId.replace(/^(loc_|rem_)/, '');
+        return itemClean !== cleanId && item.targetId !== id;
       });
-
-      try {
-        localStorage.setItem(REMINDERS_STORAGE_KEY, JSON.stringify(updated));
-      } catch (err) {
-        console.error('Failed to sync completed reminder to localStorage:', err);
+      if (remaining.length === 0) {
+        stopSubmarineSonarLoop();
       }
-      return updated;
+      return remaining.length === prevList.length ? prevList : remaining;
     });
+
+    const curSettings = settingsRef.current;
+    const updated = remindersRef.current.map((r) => {
+      if (r.id === id) {
+        // If recurring reminder is being marked completed, advance to next recurrence (unless recurrenceCount reached 1)
+        const hasRemainingRepeats = r.recurrenceCount === undefined || r.recurrenceCount > 1;
+        if (r.recurrence && r.recurrence !== 'none' && hasRemainingRepeats) {
+          const nextDue = getNextRecurrenceTimestamp(r, Date.now());
+          if (nextDue) {
+            const recurringUpdated: Reminder = {
+              ...r,
+              dueTimestamp: nextDue,
+              recurrenceCount: r.recurrenceCount && r.recurrenceCount > 1 ? r.recurrenceCount - 1 : undefined,
+              status: 'pending',
+              completedAt: undefined,
+              postponeCount: 0,
+              acknowledged: false,
+              lastActionAt: Date.now(),
+            };
+            // Schedule next recurrence in Android Local Notifications
+            scheduleReminderNotification(recurringUpdated, curSettings).catch(() => {});
+
+            showSyncNotification(`✓ انجام شد! نوبت بعدی برای ${formatJalaliFull(nextDue)} زمان‌بندی شد.`);
+            return recurringUpdated;
+          }
+        }
+
+        // Non-recurring or completed custom dates
+        return {
+          ...r,
+          status: 'completed' as ReminderStatus,
+          completedAt: Date.now(),
+          acknowledged: true,
+          lastActionAt: Date.now(),
+        };
+      }
+      return r;
+    });
+
+    remindersRef.current = updated;
+    setReminders(updated);
+    try {
+      localStorage.setItem(REMINDERS_STORAGE_KEY, JSON.stringify(updated));
+    } catch (err) {
+      console.error('Failed to sync completed reminder to localStorage:', err);
+    }
+    syncGeofencesWithNativeAndroid(
+      isGeofenceActiveRef.current,
+      updated,
+      savedLocationsRef.current,
+      curSettings.language || 'fa'
+    );
 
     // Trigger two-step review flow after task completion
     triggerReviewFlow({ delayMs: 700 }).catch(() => {});
@@ -3899,43 +4054,67 @@ export default function App() {
   const handleToggleComplete = (id: string) => {
     removeAlarmReminderFromBundle(id);
 
-    setReminders((prev) => {
-      const target = prev.find((r) => r.id === id);
-      if (!target) return prev;
-      if (target.status !== 'completed') {
-        triggeredAlarmsRef.current.add(id);
-        recordNotificationAction(id);
-        // Clear continuous out-of-app & Android Local Notification
-        clearOutOfAppPersistentNotification(id);
-        cancelReminderNotification(id).catch(() => {});
-        dismissDeliveredNotifications(id).catch(() => {});
+    const curList = remindersRef.current;
+    const target = curList.find((r) => r.id === id);
+    if (!target) return;
 
-        const hasRemainingRepeats = target.recurrenceCount === undefined || target.recurrenceCount > 1;
-        if (target.recurrence && target.recurrence !== 'none' && hasRemainingRepeats) {
-          const nextDue = getNextRecurrenceTimestamp(target, Date.now());
-          if (nextDue) {
-            const recurringNext: Reminder = {
-              ...target,
-              dueTimestamp: nextDue,
-              recurrenceCount: target.recurrenceCount && target.recurrenceCount > 1 ? target.recurrenceCount - 1 : undefined,
-              status: 'pending',
-              completedAt: undefined,
-              postponeCount: 0,
-              acknowledged: false,
-              lastActionAt: Date.now(),
-            };
-            scheduleReminderNotification(recurringNext, settings).catch(() => {});
+    const curSettings = settingsRef.current;
+    const cleanId = id.replace(/^(loc_|rem_)/, '');
+    resetGeofenceProximityState(id);
 
-            showSyncNotification(`✓ انجام شد! نوبت بعدی برای ${formatJalaliFull(nextDue)} زمان‌بندی شد.`);
-            const nextList = prev.map((r) => (r.id === id ? recurringNext : r));
-            try {
-              localStorage.setItem(REMINDERS_STORAGE_KEY, JSON.stringify(nextList));
-            } catch {}
-            return nextList;
-          }
+    let nextList: Reminder[];
+    if (target.status !== 'completed') {
+      triggeredAlarmsRef.current.add(id);
+      recordNotificationAction(id);
+      // Clear continuous out-of-app & Android Local Notification
+      clearOutOfAppPersistentNotification(id);
+      cancelReminderNotification(id).catch(() => {});
+      dismissDeliveredNotifications(id).catch(() => {});
+      acknowledgeGeofenceAlert(cleanId, true);
+      setActiveGeofenceAlerts((prevList) => {
+        const remaining = prevList.filter((item) => {
+          const itemClean = item.targetId.replace(/^(loc_|rem_)/, '');
+          return itemClean !== cleanId && item.targetId !== id;
+        });
+        if (remaining.length === 0) {
+          stopSubmarineSonarLoop();
         }
+        return remaining.length === prevList.length ? prevList : remaining;
+      });
 
-        const nextList = prev.map((r) =>
+      const hasRemainingRepeats = target.recurrenceCount === undefined || target.recurrenceCount > 1;
+      if (target.recurrence && target.recurrence !== 'none' && hasRemainingRepeats) {
+        const nextDue = getNextRecurrenceTimestamp(target, Date.now());
+        if (nextDue) {
+          const recurringNext: Reminder = {
+            ...target,
+            dueTimestamp: nextDue,
+            recurrenceCount: target.recurrenceCount && target.recurrenceCount > 1 ? target.recurrenceCount - 1 : undefined,
+            status: 'pending',
+            completedAt: undefined,
+            postponeCount: 0,
+            acknowledged: false,
+            lastActionAt: Date.now(),
+          };
+          scheduleReminderNotification(recurringNext, curSettings).catch(() => {});
+          showSyncNotification(`✓ انجام شد! نوبت بعدی برای ${formatJalaliFull(nextDue)} زمان‌بندی شد.`);
+          nextList = curList.map((r) => (r.id === id ? recurringNext : r));
+        } else {
+          nextList = curList.map((r) =>
+            r.id === id
+              ? {
+                  ...r,
+                  status: 'completed' as const,
+                  completedAt: Date.now(),
+                  acknowledged: true,
+                  lastActionAt: Date.now(),
+                }
+              : r
+          );
+          triggerReviewFlow({ delayMs: 700 }).catch(() => {});
+        }
+      } else {
+        nextList = curList.map((r) =>
           r.id === id
             ? {
                 ...r,
@@ -3946,19 +4125,15 @@ export default function App() {
               }
             : r
         );
-        try {
-          localStorage.setItem(REMINDERS_STORAGE_KEY, JSON.stringify(nextList));
-        } catch {}
         triggerReviewFlow({ delayMs: 700 }).catch(() => {});
-        return nextList;
       }
-
+    } else {
       // If user deliberately un-completes a completed reminder in the list
       triggeredAlarmsRef.current.delete(id);
       if (target.dueTimestamp > Date.now()) {
-        scheduleReminderNotification({ ...target, status: 'pending', acknowledged: false }, settings).catch(() => {});
+        scheduleReminderNotification({ ...target, status: 'pending', acknowledged: false }, curSettings).catch(() => {});
       }
-      const nextList = prev.map((r) =>
+      nextList = curList.map((r) =>
         r.id === id
           ? {
               ...r,
@@ -3968,11 +4143,19 @@ export default function App() {
             }
           : r
       );
-      try {
-        localStorage.setItem(REMINDERS_STORAGE_KEY, JSON.stringify(nextList));
-      } catch {}
-      return nextList;
-    });
+    }
+
+    remindersRef.current = nextList;
+    setReminders(nextList);
+    try {
+      localStorage.setItem(REMINDERS_STORAGE_KEY, JSON.stringify(nextList));
+    } catch {}
+    syncGeofencesWithNativeAndroid(
+      isGeofenceActiveRef.current,
+      nextList,
+      savedLocationsRef.current,
+      curSettings.language || 'fa'
+    );
   };
 
   // Handler: Postpone reminder
@@ -4179,83 +4362,134 @@ export default function App() {
     if (undoToast.timer) clearTimeout(undoToast.timer);
 
     const restored = undoToast.reminder;
+    const curSettings = settingsRef.current;
 
     // Reschedule restored reminder if pending and in the future
     if (restored.status === 'pending' && restored.dueTimestamp > Date.now()) {
-      scheduleReminderNotification(restored, settings).catch(() => {});
+      scheduleReminderNotification(restored, curSettings).catch(() => {});
     }
 
-    setReminders((prev) =>
-      prev.map((r) => (r.id === restored.id ? { ...r, deletedAt: undefined } : r))
+    resetGeofenceProximityState(restored.id);
+    const nextReminders = remindersRef.current.map((r) =>
+      r.id === restored.id ? { ...r, deletedAt: undefined } : r
+    );
+    remindersRef.current = nextReminders;
+    setReminders(nextReminders);
+    syncGeofencesWithNativeAndroid(
+      isGeofenceActiveRef.current,
+      nextReminders,
+      savedLocationsRef.current,
+      curSettings.language || 'fa'
     );
 
     setUndoToast(null);
-    showSyncNotification(settings.language === 'en' ? 'Reminder restored' : 'یادآور با موفقیت بازگردانده شد');
+    showSyncNotification(curSettings.language === 'en' ? 'Reminder restored' : 'یادآور با موفقیت بازگردانده شد');
   };
 
   // Handler: Restore item from Recycle Bin
   const handleRestoreItem = (id: string, type: 'reminder' | 'location' | 'occasion' | 'idea') => {
+    const curSettings = settingsRef.current;
     if (type === 'reminder') {
-      setReminders((prev) =>
-        prev.map((r) => {
-          if (r.id === id) {
-            const restored: Reminder = { ...r, deletedAt: undefined };
-            if (restored.status === 'pending' && restored.dueTimestamp > Date.now()) {
-              scheduleReminderNotification(restored, settings).catch(() => {});
-            }
-            return restored;
+      resetGeofenceProximityState(id);
+      const nextReminders = remindersRef.current.map((r) => {
+        if (r.id === id) {
+          const restored: Reminder = { ...r, deletedAt: undefined };
+          if (restored.status === 'pending' && restored.dueTimestamp > Date.now()) {
+            scheduleReminderNotification(restored, curSettings).catch(() => {});
           }
-          return r;
-        })
+          return restored;
+        }
+        return r;
+      });
+      remindersRef.current = nextReminders;
+      setReminders(nextReminders);
+      syncGeofencesWithNativeAndroid(
+        isGeofenceActiveRef.current,
+        nextReminders,
+        savedLocationsRef.current,
+        curSettings.language || 'fa'
       );
-      showSyncNotification(settings.language === 'en' ? 'Reminder restored' : 'یادآور با موفقیت بازیابی شد');
+      showSyncNotification(curSettings.language === 'en' ? 'Reminder restored' : 'یادآور با موفقیت بازیابی شد');
     } else if (type === 'location') {
-      setSavedLocations((prev) =>
-        prev.map((l) => (l.id === id ? { ...l, deletedAt: undefined } : l))
+      resetGeofenceProximityState(id);
+      const nextLocations = savedLocationsRef.current.map((l) =>
+        l.id === id ? { ...l, deletedAt: undefined } : l
       );
-      showSyncNotification(settings.language === 'en' ? 'Location restored' : 'مکان با موفقیت بازیابی شد');
+      savedLocationsRef.current = nextLocations;
+      setSavedLocations(nextLocations);
+      syncGeofencesWithNativeAndroid(
+        isGeofenceActiveRef.current,
+        remindersRef.current,
+        nextLocations,
+        curSettings.language || 'fa'
+      );
+      showSyncNotification(curSettings.language === 'en' ? 'Location restored' : 'مکان با موفقیت بازیابی شد');
     } else if (type === 'occasion') {
-      setOccasions((prev) =>
-        prev.map((o) => (o.id === id ? { ...o, deletedAt: undefined } : o))
+      const nextOccasions = occasionsRef.current.map((o) =>
+        o.id === id ? { ...o, deletedAt: undefined } : o
       );
-      showSyncNotification(settings.language === 'en' ? 'Occasion restored' : 'مناسبت با موفقیت بازیابی شد');
+      occasionsRef.current = nextOccasions;
+      setOccasions(nextOccasions);
+      showSyncNotification(curSettings.language === 'en' ? 'Occasion restored' : 'مناسبت با موفقیت بازیابی شد');
     } else if (type === 'idea') {
-      setIdeas((prev) =>
-        prev.map((i) => (i.id === id ? { ...i, deletedAt: undefined } : i))
+      const nextIdeas = ideasRef.current.map((i) =>
+        i.id === id ? { ...i, deletedAt: undefined } : i
       );
-      showSyncNotification(settings.language === 'en' ? 'Idea restored' : 'ایده با موفقیت بازیابی شد');
+      ideasRef.current = nextIdeas;
+      setIdeas(nextIdeas);
+      showSyncNotification(curSettings.language === 'en' ? 'Idea restored' : 'ایده با موفقیت بازیابی شد');
     }
   };
 
   // Handler: Permanent delete item from Recycle Bin
   const handlePermanentDeleteItem = (id: string, type: 'reminder' | 'location' | 'occasion' | 'idea') => {
+    const curIdeas = ideasRef.current;
+    const curOccasions = occasionsRef.current;
+    const curSettings = settingsRef.current;
     const nextReminders = type === 'reminder' ? remindersRef.current.filter((r) => r.id !== id) : remindersRef.current;
     const nextLocations = type === 'location' ? savedLocationsRef.current.filter((l) => l.id !== id) : savedLocationsRef.current;
-    const nextOccasions = type === 'occasion' ? occasions.filter((o) => o.id !== id) : occasions;
+    const nextOccasions = type === 'occasion' ? curOccasions.filter((o) => o.id !== id) : curOccasions;
     const nextIdeas =
       type === 'idea'
-        ? ideas.filter((i) => i.id !== id)
+        ? curIdeas.filter((i) => i.id !== id)
         : type === 'reminder'
-        ? ideas.map((i) =>
+        ? curIdeas.map((i) =>
             i.linkedReminderId === id
               ? { ...i, linkedReminderId: undefined, reminderDueTimestamp: undefined }
               : i
           )
-        : ideas;
+        : curIdeas;
 
     if (type === 'reminder') {
       cancelReminderNotification(id).catch(() => {});
+      resetGeofenceProximityState(id);
       remindersRef.current = nextReminders;
       setReminders(nextReminders);
-      if (nextIdeas.some((i, idx) => i !== ideas[idx])) {
+      if (nextIdeas.some((i, idx) => i !== curIdeas[idx])) {
+        ideasRef.current = nextIdeas;
         setIdeas(nextIdeas);
       }
+      syncGeofencesWithNativeAndroid(
+        isGeofenceActiveRef.current,
+        nextReminders,
+        nextLocations,
+        curSettings.language || 'fa'
+      );
     } else if (type === 'location') {
+      resetGeofenceProximityState(id);
       savedLocationsRef.current = nextLocations;
       setSavedLocations(nextLocations);
+      syncGeofencesWithNativeAndroid(
+        isGeofenceActiveRef.current,
+        nextReminders,
+        nextLocations,
+        curSettings.language || 'fa'
+      );
     } else if (type === 'occasion') {
+      occasionsRef.current = nextOccasions;
       setOccasions(nextOccasions);
     } else if (type === 'idea') {
+      ideasRef.current = nextIdeas;
       setIdeas(nextIdeas);
     }
     performAutoBackup(
@@ -4264,24 +4498,31 @@ export default function App() {
         ideas: nextIdeas,
         savedLocations: nextLocations,
         occasions: nextOccasions,
-        settings,
+        settings: curSettings,
       },
       { forceReplace: true }
     ).catch(() => {});
-    showSyncNotification(settings.language === 'en' ? 'Permanently deleted' : 'مورد به صورت دائمی حذف شد');
+    showSyncNotification(curSettings.language === 'en' ? 'Permanently deleted' : 'مورد به صورت دائمی حذف شد');
   };
 
   // Handler: Empty Recycle Bin
   const handleEmptyRecycleBin = () => {
+    const curSettings = settingsRef.current;
     const deletedReminderIds = new Set<string>();
     remindersRef.current.forEach((r) => {
       if (r.deletedAt) {
         deletedReminderIds.add(r.id);
         cancelReminderNotification(r.id).catch(() => {});
+        resetGeofenceProximityState(r.id);
+      }
+    });
+    savedLocationsRef.current.forEach((l) => {
+      if (l.deletedAt) {
+        resetGeofenceProximityState(l.id);
       }
     });
     const nextReminders = remindersRef.current.filter((r) => !r.deletedAt);
-    const nextIdeas = ideas
+    const nextIdeas = ideasRef.current
       .filter((i) => !i.deletedAt)
       .map((i) =>
         i.linkedReminderId && deletedReminderIds.has(i.linkedReminderId)
@@ -4289,14 +4530,22 @@ export default function App() {
           : i
       );
     const nextLocations = savedLocationsRef.current.filter((l) => !l.deletedAt);
-    const nextOccasions = occasions.filter((o) => !o.deletedAt);
+    const nextOccasions = occasionsRef.current.filter((o) => !o.deletedAt);
 
     remindersRef.current = nextReminders;
+    ideasRef.current = nextIdeas;
     savedLocationsRef.current = nextLocations;
+    occasionsRef.current = nextOccasions;
     setReminders(nextReminders);
     setIdeas(nextIdeas);
     setSavedLocations(nextLocations);
     setOccasions(nextOccasions);
+    syncGeofencesWithNativeAndroid(
+      isGeofenceActiveRef.current,
+      nextReminders,
+      nextLocations,
+      curSettings.language || 'fa'
+    );
 
     performAutoBackup(
       {
@@ -4304,11 +4553,11 @@ export default function App() {
         ideas: nextIdeas,
         savedLocations: nextLocations,
         occasions: nextOccasions,
-        settings,
+        settings: curSettings,
       },
       { forceReplace: true }
     ).catch(() => {});
-    showSyncNotification(settings.language === 'en' ? 'Recycle bin emptied' : 'سطل بازیافت خالی شد');
+    showSyncNotification(curSettings.language === 'en' ? 'Recycle bin emptied' : 'سطل بازیافت خالی شد');
   };
 
   // Handler: Install PWA
@@ -6001,21 +6250,25 @@ export default function App() {
           });
         }}
         onEditRadius={(alertData) => {
-          pauseGeofenceAlertTemporarily(alertData.targetId, 'edit');
-          setActiveGeofenceAlerts((prev) =>
-            prev.filter((item) => item.targetId !== alertData.targetId)
-          );
           if (alertData.targetType === 'location') {
-            const foundLoc = savedLocations.find((l) => l.id === alertData.targetId);
+            const foundLoc = savedLocationsRef.current.find((l) => l.id === alertData.targetId);
             if (foundLoc) {
+              pauseGeofenceAlertTemporarily(alertData.targetId, 'edit');
+              setActiveGeofenceAlerts((prev) =>
+                prev.filter((item) => item.targetId !== alertData.targetId)
+              );
               setActiveMainTab('locations');
               setEditingLocation(foundLoc);
               setFocusGeofenceRadius(true);
               setIsLocationModalOpen(true);
             }
           } else {
-            const foundRem = reminders.find((r) => r.id === alertData.targetId);
+            const foundRem = remindersRef.current.find((r) => r.id === alertData.targetId);
             if (foundRem) {
+              pauseGeofenceAlertTemporarily(alertData.targetId, 'edit');
+              setActiveGeofenceAlerts((prev) =>
+                prev.filter((item) => item.targetId !== alertData.targetId)
+              );
               setActiveMainTab('reminders');
               setEditingReminder(foundRem);
               setFocusGeofenceRadius(true);

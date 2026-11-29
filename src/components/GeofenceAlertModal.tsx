@@ -70,7 +70,6 @@ export const GeofenceAlertModal: React.FC<GeofenceAlertModalProps> = ({
   const [liveUserPos, setLiveUserPos] = useState<{ latitude: number; longitude: number } | null>(
     userPosition || null
   );
-  const [pingBeat, setPingBeat] = useState<number>(0);
   const [mutedMap, setMutedMap] = useState<Record<string, boolean>>({});
   const [isMinimized, setIsMinimized] = useState<boolean>(() => {
     const firstId = alerts?.[0]?.targetId || alert?.targetId;
@@ -221,7 +220,15 @@ export const GeofenceAlertModal: React.FC<GeofenceAlertModalProps> = ({
     };
   }, []);
 
+  // Clear per-item mute overrides when all active alerts close
+  useEffect(() => {
+    if (sortedAlerts.length === 0) {
+      setMutedMap({});
+    }
+  }, [sortedAlerts.length]);
+
   // 3) 10-Second Auto-Turn-Off Timer for terminal visual-only alert phases (enter_center_visual_10s / exit_crossed_visual_10s)
+  // Keep running even if modal is minimized so expired banners close automatically instead of stalling/restarting on restore.
   const isTerminalVisualPhase =
     topPriorityAlert?.scenarioPhase === 'enter_center_visual_10s' ||
     topPriorityAlert?.scenarioPhase === 'exit_crossed_visual_10s' ||
@@ -230,17 +237,21 @@ export const GeofenceAlertModal: React.FC<GeofenceAlertModalProps> = ({
     ? `${topPriorityAlert.targetId}_${topPriorityAlert.scenarioPhase || topPriorityAlert.triggerType}`
     : '';
   useEffect(() => {
-    if (!topPriorityAlert || isMinimized || !isTerminalVisualPhase) return;
+    if (!topPriorityAlert || !isTerminalVisualPhase) return;
     const targetAlert = topPriorityAlert;
     const timeoutMs =
       typeof targetAlert.phaseRemainingSeconds === 'number' &&
       targetAlert.phaseRemainingSeconds > 0 &&
       targetAlert.phaseRemainingSeconds <= 10
-        ? Math.max(1000, targetAlert.phaseRemainingSeconds * 1000)
+        ? Math.max(500, targetAlert.phaseRemainingSeconds * 1000)
         : GEOFENCE_IN_APP_VISUAL_MAX_MS;
 
     const timerId = window.setTimeout(() => {
       expireInAppGeofenceVisualPhase(targetAlert.targetId, targetAlert.scenarioPhase);
+      setGeofenceMinimizedState(targetAlert.targetId, false, true);
+      if (sortedAlerts.length <= 1) {
+        setIsMinimized(false);
+      }
       stopSubmarineSonarLoop();
       stopAlarmRinging();
       if (onAutoTurnOffVisual) {
@@ -252,21 +263,16 @@ export const GeofenceAlertModal: React.FC<GeofenceAlertModalProps> = ({
       window.clearTimeout(timerId);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeVisualPhaseKey, isMinimized, isTerminalVisualPhase]);
-
-  // Listen to submarine sonar ping events to keep the pulse animation in exact lockstep with each sonar ping
-  useEffect(() => {
-    if (sortedAlerts.length === 0 || typeof window === 'undefined') return;
-    const handleSonarPing = () => {
-      setPingBeat((prev) => prev + 1);
-    };
-    window.addEventListener('yaad:sonar-ping', handleSonarPing);
-    return () => {
-      window.removeEventListener('yaad:sonar-ping', handleSonarPing);
-    };
-  }, [sortedAlerts.length]);
+  }, [activeVisualPhaseKey, isTerminalVisualPhase]);
 
   const handleStopItemOperation = (item: GeofenceAlertData) => {
+    const cleanId = item.targetId.replace(/^(loc_|rem_)/, '');
+    setMutedMap((prev) => {
+      if (!(cleanId in prev)) return prev;
+      const next = { ...prev };
+      delete next[cleanId];
+      return next;
+    });
     setGeofenceMinimizedState(item.targetId, false, true);
     if (sortedAlerts.length <= 1) {
       setSubmarineSonarMuted(false);
@@ -279,6 +285,7 @@ export const GeofenceAlertModal: React.FC<GeofenceAlertModalProps> = ({
   };
 
   const handleCloseAllCompletely = () => {
+    setMutedMap({});
     setSubmarineSonarMuted(false);
     stopSubmarineSonarLoop();
     stopAlarmRinging();
@@ -463,6 +470,7 @@ export const GeofenceAlertModal: React.FC<GeofenceAlertModalProps> = ({
               {/* Top-Left Corner Close Badge (X) attached directly to the button border */}
               <button
                 type="button"
+                onPointerDown={(e) => e.stopPropagation()}
                 onClick={(e) => {
                   e.stopPropagation();
                   handleCloseAllCompletely();
@@ -615,7 +623,6 @@ export const GeofenceAlertModal: React.FC<GeofenceAlertModalProps> = ({
                     mode={primaryRadarMode}
                     is5Hz={isPrimary5Hz}
                     isVisualOnly={Boolean(primaryItem.isVisualOnly)}
-                    pingBeat={pingBeat}
                     language={language}
                   />
                 </div>
