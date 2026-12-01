@@ -5055,6 +5055,274 @@ pluginContent = applyPatchOrVerify(
   [legacyDispatchReceivedV6, legacyDispatchReceivedV5, legacyDispatchReceived, legacyDispatchReceivedV2, legacyDispatchReceivedV3, legacyDispatchReceivedV4]
 );
 
+const origDispatchActionForVoice = `    internal fun dispatchActionPerformed(dataJson: JSObject) {
+        notifyListeners("localNotificationActionPerformed", dataJson, true)
+    }`;
+
+const patchedDispatchActionWithVoice = `    internal fun dispatchActionPerformed(dataJson: JSObject) {
+        notifyListeners("localNotificationActionPerformed", dataJson, true)
+    }
+
+    @PluginMethod
+    fun startVoiceRecognition(call: PluginCall) {
+        val lang = call.getString("language", "fa-IR") ?: "fa-IR"
+        val prompt = call.getString("prompt", "") ?: ""
+        try {
+            val intent = Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            intent.putExtra(
+                android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
+            )
+            intent.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, lang)
+            intent.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, lang)
+            intent.putExtra(android.speech.RecognizerIntent.EXTRA_ONLY_RETURN_LANGUAGE_PREFERENCE, false)
+            intent.putExtra(android.speech.RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+            if (prompt.isNotBlank()) {
+                intent.putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, prompt)
+            }
+            if (intent.resolveActivity(context.packageManager) == null) {
+                val res = JSObject()
+                res.put("ok", false)
+                res.put("unavailable", true)
+                res.put("error", "No speech recognition service available on this device")
+                call.resolve(res)
+                return
+            }
+            startActivityForResult(call, intent, "voiceRecognitionCallback")
+        } catch (e: android.content.ActivityNotFoundException) {
+            val res = JSObject()
+            res.put("ok", false)
+            res.put("unavailable", true)
+            res.put("error", e.message ?: "Speech recognition unavailable")
+            call.resolve(res)
+        } catch (e: Exception) {
+            val res = JSObject()
+            res.put("ok", false)
+            res.put("error", e.message ?: "Failed to launch voice recognition")
+            call.resolve(res)
+        }
+    }
+
+    @ActivityCallback
+    private fun voiceRecognitionCallback(call: PluginCall, result: ActivityResult) {
+        val res = JSObject()
+        if (result.resultCode != android.app.Activity.RESULT_OK || result.data == null) {
+            res.put("ok", false)
+            res.put("cancelled", true)
+            call.resolve(res)
+            return
+        }
+        try {
+            val matches = result.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)
+            val best = matches?.firstOrNull()?.trim() ?: ""
+            if (best.isEmpty()) {
+                res.put("ok", false)
+                res.put("cancelled", false)
+                res.put("error", "No speech recognized")
+                call.resolve(res)
+                return
+            }
+            val arr = JSArray()
+            matches?.forEach { m ->
+                if (!m.isNullOrBlank()) arr.put(m.trim())
+            }
+            res.put("ok", true)
+            res.put("transcript", best)
+            res.put("matches", arr)
+            call.resolve(res)
+        } catch (e: Exception) {
+            res.put("ok", false)
+            res.put("error", e.message ?: "Failed to parse voice result")
+            call.resolve(res)
+        }
+    }`;
+
+pluginContent = applyPatchOrVerify(
+  pluginContent,
+  'LocalNotificationsPlugin.kt',
+  'startVoiceRecognition native speech bridge',
+  origDispatchActionForVoice,
+  patchedDispatchActionWithVoice,
+  'fun startVoiceRecognition(call: PluginCall)'
+);
+
+const origVoiceEndForTts = `        } catch (e: Exception) {
+            res.put("ok", false)
+            res.put("error", e.message ?: "Failed to parse voice result")
+            call.resolve(res)
+        }
+    }`;
+
+const patchedVoiceEndWithTts = `        } catch (e: Exception) {
+            res.put("ok", false)
+            res.put("error", e.message ?: "Failed to parse voice result")
+            call.resolve(res)
+        }
+    }
+
+    private var assistantTts: android.speech.tts.TextToSpeech? = null
+    @Volatile
+    private var assistantTtsReady: Boolean = false
+
+    @PluginMethod
+    fun speakAssistantPrompt(call: PluginCall) {
+        val text = call.getString("text", "")?.trim() ?: ""
+        val langTag = call.getString("language", "fa-IR") ?: "fa-IR"
+        val gender = call.getString("gender", "female") ?: "female"
+        val rate = call.getFloat("rate", 1.0f) ?: 1.0f
+
+        if (text.isEmpty()) {
+            val res = JSObject()
+            res.put("ok", false)
+            call.resolve(res)
+            return
+        }
+
+        val resolved = java.util.concurrent.atomic.AtomicBoolean(false)
+        fun finishSpeak(ok: Boolean, err: String? = null) {
+            if (resolved.compareAndSet(false, true)) {
+                val r = JSObject()
+                r.put("ok", ok)
+                if (err != null) r.put("error", err)
+                call.resolve(r)
+            }
+        }
+
+        val runSpeak = { tts: android.speech.tts.TextToSpeech ->
+            try {
+                val targetLocale = if (langTag.lowercase().startsWith("en")) {
+                    java.util.Locale.US
+                } else {
+                    java.util.Locale("fa", "IR")
+                }
+                var langStatus = tts.setLanguage(targetLocale)
+                if ((langStatus == android.speech.tts.TextToSpeech.LANG_MISSING_DATA ||
+                    langStatus == android.speech.tts.TextToSpeech.LANG_NOT_SUPPORTED) &&
+                    targetLocale.language == "fa"
+                ) {
+                    langStatus = tts.setLanguage(java.util.Locale("fa"))
+                }
+
+                var matchedGenderVoice = false
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.LOLLIPOP) {
+                    try {
+                        val voices = tts.voices
+                        if (voices != null && voices.isNotEmpty()) {
+                            val langPrefix = targetLocale.language.lowercase()
+                            val langVoices = voices.filter { v ->
+                                !v.isNetworkConnectionRequired && v.locale?.language?.lowercase() == langPrefix
+                            }.ifEmpty {
+                                voices.filter { v -> v.locale?.language?.lowercase() == langPrefix }
+                            }
+                            val maleRegex = Regex("(male|man|boy|m-local|-m-|_m_|en-us-x-tpd|en-us-x-iom|en-us-x-iol|en-gb-x-rjs|en-gb-x-gbd|dariush|reza|ali|david|mark|alex|daniel|guy|tarek|hamed)", RegexOption.IGNORE_CASE)
+                            val femaleRegex = Regex("(female|woman|girl|f-local|-f-|_f_|en-us-x-tpf|en-us-x-sfg|en-us-x-iob|en-us-x-tpc|en-gb-x-gba|en-gb-x-gbb|sara|darya|mina|zahra|aria|jenny|samantha|zira|salma|noura)", RegexOption.IGNORE_CASE)
+                            val wanted = if (gender == "male") {
+                                langVoices.firstOrNull { v -> maleRegex.containsMatchIn(v.name ?: "") && !femaleRegex.containsMatchIn(v.name ?: "") }
+                                    ?: langVoices.firstOrNull { v -> !femaleRegex.containsMatchIn(v.name ?: "") }
+                            } else {
+                                langVoices.firstOrNull { v -> femaleRegex.containsMatchIn(v.name ?: "") }
+                            }
+                            if (wanted != null) {
+                                tts.voice = wanted
+                                matchedGenderVoice = true
+                            }
+                        }
+                    } catch (e: Exception) {
+                    }
+                }
+
+                val safeRate = rate.coerceIn(0.75f, 1.3f)
+                if (gender == "male") {
+                    tts.setPitch(if (matchedGenderVoice) 1.05f else 0.94f)
+                    tts.setSpeechRate(safeRate)
+                } else {
+                    tts.setPitch(if (matchedGenderVoice) 1.22f else 1.34f)
+                    tts.setSpeechRate((safeRate * 1.02f).coerceIn(0.8f, 1.3f))
+                }
+
+                val utteranceId = "yaad_tts_" + System.currentTimeMillis()
+                tts.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
+                    override fun onStart(id: String?) {}
+                    override fun onDone(id: String?) {
+                        finishSpeak(true)
+                    }
+                    @Deprecated("Deprecated in Java")
+                    override fun onError(id: String?) {
+                        finishSpeak(false, "TTS playback error")
+                    }
+                    override fun onError(id: String?, errorCode: Int) {
+                        finishSpeak(false, "TTS error code: " + errorCode)
+                    }
+                })
+
+                tts.stop()
+                val speakCode = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.LOLLIPOP) {
+                    tts.speak(text, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+                } else {
+                    @Suppress("DEPRECATION")
+                    tts.speak(text, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null)
+                }
+                if (speakCode == android.speech.tts.TextToSpeech.ERROR) {
+                    finishSpeak(false, "TextToSpeech.speak failed")
+                }
+            } catch (e: Exception) {
+                finishSpeak(false, e.message ?: "TTS error")
+            }
+        }
+
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            try {
+                val existing = assistantTts
+                if (existing != null && assistantTtsReady) {
+                    runSpeak(existing)
+                    return@post
+                }
+                if (existing != null) {
+                    try {
+                        existing.stop()
+                        existing.shutdown()
+                    } catch (e: Exception) {
+                    }
+                    assistantTts = null
+                    assistantTtsReady = false
+                }
+                var createdTts: android.speech.tts.TextToSpeech? = null
+                createdTts = android.speech.tts.TextToSpeech(context.applicationContext) { status ->
+                    if (status == android.speech.tts.TextToSpeech.SUCCESS && createdTts != null) {
+                        assistantTtsReady = true
+                        runSpeak(createdTts!!)
+                    } else {
+                        assistantTtsReady = false
+                        finishSpeak(false, "TextToSpeech init failed")
+                    }
+                }
+                assistantTts = createdTts
+            } catch (e: Exception) {
+                finishSpeak(false, e.message ?: "Failed to init TTS")
+            }
+        }
+    }
+
+    @PluginMethod
+    fun stopAssistantSpeech(call: PluginCall) {
+        try {
+            assistantTts?.stop()
+        } catch (e: Exception) {
+        }
+        val res = JSObject()
+        res.put("ok", true)
+        call.resolve(res)
+    }`;
+
+pluginContent = applyPatchOrVerify(
+  pluginContent,
+  'LocalNotificationsPlugin.kt',
+  'speakAssistantPrompt native Android TTS with male/female voice support',
+  origVoiceEndForTts,
+  patchedVoiceEndWithTts,
+  'fun speakAssistantPrompt(call: PluginCall)'
+);
+
 const origCompanionFire = `        fun fireReceived(notification: JSObject?) {
             getLocalNotificationsInstance()?.dispatchReceived(notification)
         }`;

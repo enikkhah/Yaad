@@ -254,7 +254,8 @@ export const AlarmModal: React.FC<AlarmModalProps> = ({
           combinedSpeechText,
           activePrimary.category,
           settings?.ttsVoiceRate ?? 0.95,
-          settings?.language || 'fa'
+          settings?.language || 'fa',
+          settings?.ttsVoiceGender || 'female'
         );
       }, 600);
     }
@@ -292,6 +293,7 @@ export const AlarmModal: React.FC<AlarmModalProps> = ({
     settings?.vibrationEnabled,
     settings?.language,
     settings?.ttsVoiceRate,
+    settings?.ttsVoiceGender,
   ]);
 
   useEffect(() => {

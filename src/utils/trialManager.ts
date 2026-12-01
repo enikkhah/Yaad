@@ -301,10 +301,10 @@ export async function scheduleTrialMilestoneNotifications(
         id: TRIAL_NOTIFICATION_IDS.DAY_37,
         day: 37,
         at: new Date(trialStatus.trialStartedAt + 37 * DAY_MS),
-        title: isFa ? '۳ روز پایانی دوره رایگان امکانات Pro' : '3 days left in your YAAD Pro trial',
+        title: isFa ? '۳ روز پایانی دوره رایگان ۴۰ روزه یاد' : '3 days left in your 40-day YAAD Pro trial',
         body: isFa
-          ? 'فقط ۳ روز تا پایان دسترسی رایگان به حصار مکانی، مناسبت‌ها، مکان‌ها، عکس، دست‌خط و تم‌ها باقی مانده است.'
-          : 'Only 3 days left before Pro features lock. All your saved data and JSON backup remain free and safe.',
+          ? 'فقط ۳ روز تا پایان دسترسی رایگان به ثبت مناسبت، مکان و حصار مکانی و ثبت ایده باقی مانده است. یادآور و اعلان تمام‌صفحه همیشه رایگان می‌مانند.'
+          : 'Only 3 days left before Occasions, Locations/Geofence & Idea creation require Pro. Reminders & full-screen alarms stay free forever.',
       },
       {
         id: TRIAL_NOTIFICATION_IDS.DAY_40,
@@ -312,8 +312,8 @@ export async function scheduleTrialMilestoneNotifications(
         at: new Date(trialStatus.trialStartedAt + 40 * DAY_MS),
         title: isFa ? 'پایان دوره ۴۰ روزه امکانات Pro یاد' : 'Your 40-day YAAD Pro trial has ended',
         body: isFa
-          ? 'یادآورهای نامحدود، زنگ تمام‌صفحه و پشتیبان‌گیری (JSON) همچنان رایگان است. برای فعال‌سازی دوباره امکانات پیشرفته، نسخه Pro را فعال کنید.'
-          : 'Unlimited reminders, full-screen alarms & JSON backup stay free forever. Upgrade to Pro anytime.',
+          ? 'بخش یادآور و اعلان تمام‌صفحه همیشه رایگان هستند. ثبت مناسبت، مکان/حصار مکانی و ایده محدود شده است؛ برای ادامه با نسخه یک‌ساله (۹۹ هزار تومان) یا مادام‌العمر (۲۹۹ هزار تومان) ارتقا دهید.'
+          : 'Reminders & full-screen alarms stay free forever. Occasions, Locations/Geofence & Idea creation are now Pro-only — upgrade with 1-Year (99k) or Lifetime (299k).',
       },
     ];
 

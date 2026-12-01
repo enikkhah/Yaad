@@ -74,6 +74,7 @@ interface IdeaCaptureModalProps {
   ) => void;
   onUpdateIdea?: (id: string, idea: Partial<IdeaNote>) => void;
   editingIdea?: IdeaNote | null;
+  prefillData?: Partial<IdeaNote> | null;
   googleToken: string | null;
   language?: AppLanguage;
   defaultOpenReminderMenu?: boolean;
@@ -87,6 +88,7 @@ export const IdeaCaptureModal: React.FC<IdeaCaptureModalProps> = ({
   onSaveIdea,
   onUpdateIdea,
   editingIdea,
+  prefillData,
   googleToken,
   language = 'fa',
   defaultOpenReminderMenu = false,
@@ -358,6 +360,48 @@ export const IdeaCaptureModal: React.FC<IdeaCaptureModalProps> = ({
         setRecurrenceCount(editingIdea.reminderRecurrenceCount);
         setRecurrenceDaysOfWeek(editingIdea.reminderRecurrenceDaysOfWeek || []);
         setRecurrenceCustomDates(editingIdea.reminderRecurrenceCustomDates || []);
+      } else if (prefillData) {
+        setTitle(prefillData.title || '');
+        setContent(prefillData.content || '');
+        setCategory(prefillData.category || 'work');
+        setAudioBlobUrl(null);
+        audioUrlLatestRef.current = null;
+        setVideoBlobUrl(null);
+        videoUrlLatestRef.current = null;
+        setPhotoDataUrl(null);
+        setDrawingDataUrl(null);
+
+        const hasPreReminder = !!prefillData.reminderDueTimestamp;
+        const targetTime =
+          hasPreReminder && prefillData.reminderDueTimestamp! > Date.now()
+            ? prefillData.reminderDueTimestamp!
+            : Date.now() + 2 * 60 * 1000;
+
+        if (isEn) {
+          const d = new Date(targetTime);
+          setSelectedYear(d.getFullYear());
+          setSelectedMonth(d.getMonth() + 1);
+          setSelectedDay(d.getDate());
+          setSelectedHour(d.getHours());
+          setSelectedMinute(d.getMinutes());
+        } else {
+          const j = getJalaliComponents(targetTime);
+          setSelectedYear(j.year);
+          setSelectedMonth(j.month);
+          setSelectedDay(j.day);
+          setSelectedHour(j.hour);
+          setSelectedMinute(j.minute);
+        }
+
+        setEnableReminder(hasPreReminder || defaultOpenReminderMenu);
+        setShowReminderMenu(hasPreReminder || defaultOpenReminderMenu);
+        setPriority(prefillData.reminderPriority || 'medium');
+        setPriorityLevel(prefillData.reminderPriorityLevel || 3);
+        setRecurrence(prefillData.reminderRecurrence || 'none');
+        setRecurrenceInterval(prefillData.reminderRecurrenceInterval || 1);
+        setRecurrenceCount(prefillData.reminderRecurrenceCount);
+        setRecurrenceDaysOfWeek(prefillData.reminderRecurrenceDaysOfWeek || []);
+        setRecurrenceCustomDates(prefillData.reminderRecurrenceCustomDates || []);
       } else {
         setTitle('');
         setContent('');
@@ -412,7 +456,7 @@ export const IdeaCaptureModal: React.FC<IdeaCaptureModalProps> = ({
         }, 180);
       }
     }
-  }, [isOpen, editingIdea, defaultOpenReminderMenu]);
+  }, [isOpen, editingIdea, prefillData, defaultOpenReminderMenu]);
 
   // Clean up streams & speech on close or when alarm fires
   useEffect(() => {

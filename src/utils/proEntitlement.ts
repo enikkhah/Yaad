@@ -24,6 +24,7 @@ import {
   markLaunchOfferGiftClaimed,
   readLocalLaunchOfferSync,
   recoverLaunchOfferWithCode,
+  redeemGiftInviteCode,
   syncLaunchOfferAssignment,
 } from './launchOffer';
 import {
@@ -38,6 +39,7 @@ export type ProFeatureId =
   | 'occasions'
   | 'locations'
   | 'geofence'
+  | 'ideas'
   | 'sketch'
   | 'photo'
   | 'themes';
@@ -65,6 +67,7 @@ export interface CachedProEntitlement {
   isLaunchOfferGrant?: boolean;
   launchBatch?: 1 | 2;
   launchUserNumber?: number;
+  isGiftRecipient?: boolean;
 }
 
 export interface ProEntitlementState {
@@ -80,6 +83,8 @@ export interface ProEntitlementState {
   lastSyncedAt: number | null;
   launchOffer: LaunchOfferAssignment | null;
   launchOfferStatus: LaunchOfferStatus;
+  isPioneer: boolean;
+  isGiftRecipient: boolean;
 }
 
 const ENTITLEMENT_STORAGE_KEY = 'yaad_pro_entitlement_v1';
@@ -242,7 +247,9 @@ function buildLaunchOfferEntitlement(
     store,
     planId,
     productId,
-    orderId: `LAUNCH_BATCH_${assignment.batch}_USER_${assignment.userNumber}`,
+    orderId: assignment.isGiftRecipient
+      ? `LAUNCH_GIFT_RECIPIENT_BATCH_${assignment.batch}`
+      : `LAUNCH_BATCH_${assignment.batch}_USER_${assignment.userNumber}`,
     purchaseToken: `FIREBASE_UID_${assignment.uid || 'ANONYMOUS'}`,
     purchaseTime,
     expiresAt,
@@ -254,6 +261,7 @@ function buildLaunchOfferEntitlement(
     isLaunchOfferGrant: true,
     launchBatch: assignment.batch,
     launchUserNumber: assignment.userNumber,
+    isGiftRecipient: Boolean(assignment.isGiftRecipient),
   };
 }
 
@@ -289,6 +297,14 @@ export function buildEntitlementState(
   const effectiveNow = trial.effectiveNow;
   const validPaid = isEntitlementCurrentlyValid(cached, effectiveNow) ? cached : null;
 
+  const isGiftRecipient = Boolean(launchOffer?.isGiftRecipient || validPaid?.isGiftRecipient);
+  const isPioneer = Boolean(
+    !isGiftRecipient &&
+      launchOffer &&
+      (launchOffer.batch === 1 || launchOffer.batch === 2) &&
+      launchOffer.userNumber
+  );
+
   if (validPaid) {
     const paidRemainingDays =
       validPaid.planId === '1y' && validPaid.expiresAt
@@ -307,6 +323,8 @@ export function buildEntitlementState(
       lastSyncedAt,
       launchOffer,
       launchOfferStatus,
+      isPioneer,
+      isGiftRecipient,
     };
   }
 
@@ -323,6 +341,8 @@ export function buildEntitlementState(
     lastSyncedAt,
     launchOffer,
     launchOfferStatus,
+    isPioneer,
+    isGiftRecipient,
   };
 }
 
@@ -581,6 +601,66 @@ export async function recoverLaunchOfferGiftByCode(
 }
 
 /**
+ * Redeems a one-time pioneer gift code/link (`YAAD-GIFT-XXXX-XXXX-XXXX`) received from a friend.
+ */
+export async function redeemFriendGiftCode(
+  rawCode: string,
+  language: 'fa' | 'en' = 'fa'
+): Promise<{
+  redeemed: boolean;
+  planId?: ProPlanId;
+  recoveryCode?: string;
+  errorMessage?: string;
+  state: ProEntitlementState;
+}> {
+  const isFa = language === 'fa';
+  const res = await redeemGiftInviteCode(rawCode);
+  if (!res.ok || !res.assignment) {
+    const state = await reconcileProEntitlement({ language, skipStoreQuery: true });
+    let errorMessage = isFa
+      ? 'فعالسازی کد هدیه انجام نشد. اتصال اینترنت را بررسی کنید.'
+      : 'Could not redeem gift code. Please check your internet connection.';
+    if (res.errorCode === 'INVALID_FORMAT') {
+      errorMessage = isFa
+        ? 'فرمت کد هدیه نامعتبر است. کد باید به صورت YAAD-GIFT-XXXX-XXXX-XXXX باشد.'
+        : 'Invalid gift code format (expected YAAD-GIFT-XXXX-XXXX-XXXX).';
+    } else if (res.errorCode === 'NOT_FOUND_OR_USED') {
+      errorMessage = isFa
+        ? 'این کد هدیه نامعتبر است یا قبلاً توسط شخص دیگری استفاده شده است.'
+        : 'This gift code is invalid or has already been redeemed.';
+    } else if (res.errorCode === 'SELF_REDEEM') {
+      errorMessage = isFa
+        ? 'نمی‌توانید کد هدیه‌ای که خودتان ساخته‌اید را روی همین گوشی فعال کنید.'
+        : 'You cannot redeem your own gift code on the same device.';
+    } else if (res.errorCode === 'ALREADY_HAS_GIFT_OR_PIONEER') {
+      errorMessage = isFa
+        ? 'شما هم‌اکنون دارای اشتراک هدیه یا سهمیه پیشتاز هستید و نیازی به استفاده از این کد ندارید.'
+        : 'You already have an active pioneer or gifted Pro entitlement.';
+    }
+    return {
+      redeemed: false,
+      errorMessage,
+      state,
+    };
+  }
+
+  const store = getStoreTarget();
+  const giftEnt = buildLaunchOfferEntitlement(res.assignment, store);
+  if (giftEnt) {
+    writeLocalEntitlement(giftEnt);
+    await writeNativeEntitlement(giftEnt);
+  }
+
+  const state = await reconcileProEntitlement({ language, skipStoreQuery: true });
+  return {
+    redeemed: Boolean(giftEnt && state.hasPaidPro),
+    planId: res.assignment.batch === 1 ? 'lifetime' : '1y',
+    recoveryCode: res.assignment.recoveryCode,
+    state,
+  };
+}
+
+/**
  * Initiates purchase of a specific SKU via active store SDK and persists entitlement upon success.
  * Handles 1-Year (`yaad_pro_1y`) consumable renewal:
  * - Never consumes an active 1-year purchase before 365 days.
@@ -820,11 +900,13 @@ export async function fetchStoreSkuPrices(extraSkus: string[] = []): Promise<Sku
 export function getProFeatureLabel(feature: ProFeatureId, isFa: boolean): string {
   switch (feature) {
     case 'occasions':
-      return isFa ? 'ساخت و ویرایش مناسبت‌ها' : 'Create & Edit Occasions';
+      return isFa ? 'ثبت و ویرایش مناسبت‌ها' : 'Create & Edit Occasions';
     case 'locations':
       return isFa ? 'ثبت و ویرایش مکان‌های GPS' : 'Save & Edit GPS Locations';
     case 'geofence':
       return isFa ? 'حصار مکانی و رادار هوشمند' : 'Geofences & Smart Radar';
+    case 'ideas':
+      return isFa ? 'ثبت و ویرایش ایده‌ها' : 'Create & Edit Ideas';
     case 'sketch':
       return isFa ? 'ایده با نقاشی و دست‌خط' : 'Handwritten & Sketch Ideas';
     case 'photo':

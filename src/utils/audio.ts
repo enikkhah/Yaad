@@ -1,7 +1,10 @@
 // Web Audio API synthesizer for category ring tunes, phone alarm sounds, and TTS voice announcements
 import { Capacitor } from '@capacitor/core';
 import { LocalNotifications } from '@capacitor/local-notifications';
-import { Category, PhoneAlarmSound } from '../types';
+import { Category, PhoneAlarmSound, TtsVoiceGender } from '../types';
+import { isNativeAndroidApp } from './nativePermissions';
+import { speakWithNativeAndroidTts, stopNativeAndroidTts } from './nativeVoiceRecognition';
+import { getLocalTtsAudioUrl } from './localTtsBank';
 
 export type SonarScenarioMode = 'enter' | 'exit' | 'both_enter' | 'both_exit';
 
@@ -916,50 +919,542 @@ export const stopSubmarineSonarLoop = () => {
   }
 };
 
+const FEMALE_VOICE_NAME_RE =
+  /(female|woman|girl|sara|darya|mina|parisa|leila|zahra|samantha|victoria|karen|zira|aria|jenny|susan|helena|salma|fatima|noura|laila|fiona|moira|tessa|banu|hazel|libby|sonia|natasha|kate|ava|allison|google us english|en-us-x-tpf|en-us-x-sfg|en-us-x-iob|en-us-x-tpc|en-gb-x-gba|en-gb-x-gbb|امیره|مریم|سارا|فاطمه|-f-|_f_|#female)/i;
+const MALE_VOICE_NAME_RE =
+  /(male|man|boy|dariush|reza|ali|david|mark|alex|daniel|guy|christopher|ryan|thomas|george|fred|aaron|arthur|oliver|ralph|bruce|junior|albert|rishi|andrew|brian|eric|roger|steffan|liam|william|james|tarek|hamza|omar|shakir|hamed|en-us-x-tpd|en-us-x-iom|en-us-x-iol|en-gb-x-rjs|en-gb-x-gbd|ماجد|رضا|علی|داریوش|-m-|_m_|#male)/i;
+
+function pickSpeechSynthesisVoice(
+  voices: SpeechSynthesisVoice[],
+  lang: 'fa' | 'en',
+  gender: TtsVoiceGender
+): { voice?: SpeechSynthesisVoice; matchedGender: boolean } {
+  if (!voices || voices.length === 0) return { matchedGender: false };
+
+  const primaryLangVoices = voices.filter((v) =>
+    lang === 'en' ? v.lang.toLowerCase().startsWith('en') : v.lang.toLowerCase().startsWith('fa')
+  );
+  const pool =
+    primaryLangVoices.length > 0
+      ? primaryLangVoices
+      : lang === 'fa'
+      ? voices.filter((v) => v.lang.toLowerCase().startsWith('ar'))
+      : [];
+
+  if (pool.length === 0) return { matchedGender: false };
+
+  if (gender === 'male') {
+    const maleMatch = pool.find(
+      (v) => MALE_VOICE_NAME_RE.test(v.name) && !/female|woman|girl/i.test(v.name)
+    );
+    if (maleMatch) {
+      return { voice: maleMatch, matchedGender: true };
+    }
+    const nonFemaleFallback = pool.find((v) => !FEMALE_VOICE_NAME_RE.test(v.name));
+    if (nonFemaleFallback) {
+      return { voice: nonFemaleFallback, matchedGender: false };
+    }
+  } else {
+    const femaleMatch = pool.find((v) => FEMALE_VOICE_NAME_RE.test(v.name));
+    if (femaleMatch) {
+      return { voice: femaleMatch, matchedGender: true };
+    }
+  }
+
+  return { voice: pool[0], matchedGender: false };
+}
+
+let activeAssistantSpeechCancelToken = 0;
+let activeAssistantEndTimer: number | null = null;
+let activeAssistantFetchController: AbortController | null = null;
+let activeAssistantHtmlAudio: HTMLAudioElement | null = null;
+let activeAssistantBufferSource: AudioBufferSourceNode | null = null;
+let serverTtsBlockedUntil = 0;
+
+const ttsBase64Cache = new Map<string, string>();
+const MAX_TTS_CACHE_ITEMS = 24;
+
+function cacheTtsAudio(key: string, base64: string) {
+  if (ttsBase64Cache.has(key)) {
+    ttsBase64Cache.delete(key);
+  }
+  ttsBase64Cache.set(key, base64);
+  if (ttsBase64Cache.size > MAX_TTS_CACHE_ITEMS) {
+    const oldest = ttsBase64Cache.keys().next().value;
+    if (oldest) ttsBase64Cache.delete(oldest);
+  }
+}
+
+function base64ToArrayBuffer(base64: string): ArrayBuffer {
+  const binary = atob(base64);
+  const len = binary.length;
+  const bytes = new Uint8Array(len);
+  for (let i = 0; i < len; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes.buffer;
+}
+
+export const stopAssistantSpeech = () => {
+  activeAssistantSpeechCancelToken += 1;
+  if (activeAssistantFetchController) {
+    try {
+      activeAssistantFetchController.abort();
+    } catch {
+      // ignore
+    }
+    activeAssistantFetchController = null;
+  }
+  if (activeAssistantEndTimer !== null) {
+    clearTimeout(activeAssistantEndTimer);
+    activeAssistantEndTimer = null;
+  }
+  if (activeAssistantBufferSource) {
+    try {
+      activeAssistantBufferSource.onended = null;
+      activeAssistantBufferSource.stop();
+      activeAssistantBufferSource.disconnect();
+    } catch {
+      // ignore
+    }
+    activeAssistantBufferSource = null;
+  }
+  if (activeAssistantHtmlAudio) {
+    try {
+      activeAssistantHtmlAudio.onended = null;
+      activeAssistantHtmlAudio.onerror = null;
+      activeAssistantHtmlAudio.pause();
+      activeAssistantHtmlAudio.currentTime = 0;
+    } catch {
+      // ignore
+    }
+    activeAssistantHtmlAudio = null;
+  }
+  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    try {
+      window.speechSynthesis.cancel();
+    } catch {
+      // ignore
+    }
+  }
+  if (isNativeAndroidApp()) {
+    stopNativeAndroidTts().catch(() => {});
+  }
+};
+
+const localTtsArrayBufferCache = new Map<string, ArrayBuffer>();
+
+async function playAudioArrayBuffer(
+  rawBuffer: ArrayBuffer,
+  mimeType: string,
+  rate: number,
+  token: number,
+  applyBrightDetune = true
+): Promise<boolean> {
+  if (token !== activeAssistantSpeechCancelToken) return false;
+
+  // Prefer unlocked Web Audio API AudioBufferSourceNode so async playback after fetch
+  // never gets blocked by mobile browser autoplay policies.
+  try {
+    const ctx = getAudioContext();
+    if (ctx.state === 'suspended') {
+      await ctx.resume().catch(() => {});
+    }
+    if (token !== activeAssistantSpeechCancelToken) return false;
+
+    const audioBuffer = await ctx.decodeAudioData(rawBuffer.slice(0));
+    if (token !== activeAssistantSpeechCancelToken) return false;
+
+    return await new Promise<boolean>((resolve) => {
+      let settled = false;
+      const done = (ok: boolean) => {
+        if (settled) return;
+        settled = true;
+        if (activeAssistantEndTimer !== null) {
+          clearTimeout(activeAssistantEndTimer);
+          activeAssistantEndTimer = null;
+        }
+        activeAssistantBufferSource = null;
+        resolve(ok);
+      };
+
+      const source = ctx.createBufferSource();
+      source.buffer = audioBuffer;
+      const targetRate = applyBrightDetune
+        ? Math.max(1.0, Math.min(1.18, rate * 1.05))
+        : Math.max(0.9, Math.min(1.18, rate));
+      source.playbackRate.value = targetRate;
+      const detuneCents = applyBrightDetune ? 100 : 0;
+      if (detuneCents !== 0 && 'detune' in source && source.detune) {
+        source.detune.value = detuneCents;
+      }
+      source.connect(ctx.destination);
+      activeAssistantBufferSource = source;
+
+      source.onended = () => done(true);
+      const effectiveRate = targetRate * Math.pow(2, detuneCents / 1200);
+      const estMs = Math.max(1500, Math.round((audioBuffer.duration / effectiveRate) * 1000) + 1200);
+      activeAssistantEndTimer = window.setTimeout(() => done(true), estMs);
+      source.start(0);
+    });
+  } catch {
+    // Fallback to HTMLAudioElement if Web Audio decodeAudioData fails
+  }
+
+  if (token !== activeAssistantSpeechCancelToken) return false;
+
+  return await new Promise<boolean>((resolve) => {
+    let settled = false;
+    let objectUrl: string | null = null;
+    const cleanup = (ok: boolean) => {
+      if (settled) return;
+      settled = true;
+      if (activeAssistantEndTimer !== null) {
+        clearTimeout(activeAssistantEndTimer);
+        activeAssistantEndTimer = null;
+      }
+      if (objectUrl) {
+        try {
+          URL.revokeObjectURL(objectUrl);
+        } catch {
+          // ignore
+        }
+      }
+      activeAssistantHtmlAudio = null;
+      resolve(ok);
+    };
+
+    try {
+      objectUrl = URL.createObjectURL(new Blob([rawBuffer], { type: mimeType }));
+      const audio = new Audio(objectUrl);
+      audio.playbackRate = applyBrightDetune
+        ? Math.max(1.0, Math.min(1.18, rate * 1.05))
+        : Math.max(0.9, Math.min(1.18, rate));
+      activeAssistantHtmlAudio = audio;
+      audio.onended = () => cleanup(true);
+      audio.onerror = () => cleanup(false);
+      activeAssistantEndTimer = window.setTimeout(() => cleanup(true), 22000);
+      const playPromise = audio.play();
+      if (playPromise && typeof playPromise.catch === 'function') {
+        playPromise.catch(() => cleanup(false));
+      }
+    } catch {
+      cleanup(false);
+    }
+  });
+}
+
+async function playWavBase64Audio(
+  base64Wav: string,
+  rate: number,
+  token: number
+): Promise<boolean> {
+  const bytes = base64ToArrayBuffer(base64Wav);
+  return await playAudioArrayBuffer(bytes, 'audio/wav', rate, token, true);
+}
+
+async function tryLocalBundledTts(
+  text: string,
+  lang: 'fa' | 'en',
+  gender: TtsVoiceGender,
+  rate: number,
+  token: number
+): Promise<boolean> {
+  if (typeof window === 'undefined') return false;
+  const assetUrl = getLocalTtsAudioUrl(text, lang, gender);
+  if (!assetUrl) return false;
+
+  const cachedBuf = localTtsArrayBufferCache.get(assetUrl);
+  if (cachedBuf) {
+    return await playAudioArrayBuffer(cachedBuf, 'audio/mpeg', rate, token, false);
+  }
+
+  try {
+    const controller = new AbortController();
+    activeAssistantFetchController = controller;
+    const timeoutId = window.setTimeout(() => controller.abort(), 5000);
+    const res = await fetch(assetUrl, { signal: controller.signal });
+    window.clearTimeout(timeoutId);
+    if (activeAssistantFetchController === controller) {
+      activeAssistantFetchController = null;
+    }
+    if (token !== activeAssistantSpeechCancelToken) return false;
+    if (!res.ok) return false;
+
+    const buf = await res.arrayBuffer();
+    if (!buf || buf.byteLength < 256) return false;
+    localTtsArrayBufferCache.set(assetUrl, buf);
+    return await playAudioArrayBuffer(buf, 'audio/mpeg', rate, token, false);
+  } catch {
+    activeAssistantFetchController = null;
+    return false;
+  }
+}
+
+const TTS_BROWSER_CACHE_NAME = 'yaad-tts-cache-v2';
+
+async function readBrowserTtsCache(key: string): Promise<string | null> {
+  if (typeof window === 'undefined' || !('caches' in window)) return null;
+  try {
+    const cache = await window.caches.open(TTS_BROWSER_CACHE_NAME);
+    const match = await cache.match(new Request(`https://yaad-tts.local/${encodeURIComponent(key)}`));
+    if (!match) return null;
+    const text = await match.text();
+    return text || null;
+  } catch {
+    return null;
+  }
+}
+
+async function writeBrowserTtsCache(key: string, base64: string): Promise<void> {
+  if (typeof window === 'undefined' || !('caches' in window)) return;
+  try {
+    const cache = await window.caches.open(TTS_BROWSER_CACHE_NAME);
+    await cache.put(
+      new Request(`https://yaad-tts.local/${encodeURIComponent(key)}`),
+      new Response(base64, { headers: { 'Content-Type': 'text/plain' } })
+    );
+  } catch {
+    // ignore quota errors
+  }
+}
+
+async function tryServerNeuralTts(
+  text: string,
+  lang: 'fa' | 'en',
+  gender: TtsVoiceGender,
+  rate: number,
+  token: number
+): Promise<boolean> {
+  if (typeof window === 'undefined') return false;
+  if (isNativeAndroidApp()) return false;
+  if (window.location.hostname.includes('github.io')) return false;
+
+  const cacheKey = `v2:${lang}:${gender}:${text}`;
+  const cachedMem = ttsBase64Cache.get(cacheKey);
+  if (cachedMem) {
+    return await playWavBase64Audio(cachedMem, rate, token);
+  }
+
+  const cachedDisk = await readBrowserTtsCache(cacheKey);
+  if (token !== activeAssistantSpeechCancelToken) return false;
+  if (cachedDisk) {
+    cacheTtsAudio(cacheKey, cachedDisk);
+    return await playWavBase64Audio(cachedDisk, rate, token);
+  }
+
+  if (Date.now() < serverTtsBlockedUntil) return false;
+
+  try {
+    const controller = new AbortController();
+    activeAssistantFetchController = controller;
+    const timeoutId = window.setTimeout(() => controller.abort(), 12000);
+
+    const res = await fetch('/api/tts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: controller.signal,
+      body: JSON.stringify({ text, language: lang, gender }),
+    });
+    window.clearTimeout(timeoutId);
+    if (activeAssistantFetchController === controller) {
+      activeAssistantFetchController = null;
+    }
+
+    if (token !== activeAssistantSpeechCancelToken) return false;
+
+    if (res.status === 429) {
+      serverTtsBlockedUntil = Date.now() + 10 * 60 * 1000;
+      return false;
+    }
+    if (res.status === 503 || res.status === 404) {
+      serverTtsBlockedUntil = Date.now() + 30000;
+      return false;
+    }
+    if (!res.ok) return false;
+
+    const payload = await res.json();
+    if (!payload?.ok || typeof payload?.audioBase64 !== 'string' || !payload.audioBase64) {
+      return false;
+    }
+
+    cacheTtsAudio(cacheKey, payload.audioBase64);
+    writeBrowserTtsCache(cacheKey, payload.audioBase64).catch(() => {});
+    return await playWavBase64Audio(payload.audioBase64, rate, token);
+  } catch {
+    activeAssistantFetchController = null;
+    return false;
+  }
+}
+
+export const speakAssistantQuestion = async (
+  text: string,
+  options?: {
+    language?: 'fa' | 'en';
+    gender?: TtsVoiceGender;
+    rate?: number;
+    onStart?: () => void;
+    onEnd?: () => void;
+  }
+): Promise<boolean> => {
+  const cleanText = (text || '').trim();
+  if (!cleanText) {
+    options?.onEnd?.();
+    return false;
+  }
+
+  stopAssistantSpeech();
+  const token = activeAssistantSpeechCancelToken;
+  const lang: 'fa' | 'en' = options?.language === 'en' ? 'en' : 'fa';
+  const gender: TtsVoiceGender = options?.gender === 'male' ? 'male' : 'female';
+  const rate = Math.max(0.75, Math.min(1.25, options?.rate ?? 0.96));
+
+  options?.onStart?.();
+
+  // 1. Local bundled neural voice pack (/public/tts/*.mp3 — 100% offline, instant, Web + PWA + Android APK)
+  const spokeLocalPack = await tryLocalBundledTts(cleanText, lang, gender, rate, token);
+  if (token !== activeAssistantSpeechCancelToken) {
+    return false;
+  }
+  if (spokeLocalPack) {
+    options?.onEnd?.();
+    return true;
+  }
+
+  // 2. Native Android APK path via android.speech.tts.TextToSpeech (for dynamic titles/questions)
+  if (isNativeAndroidApp()) {
+    const spokeNative = await speakWithNativeAndroidTts({
+      text: cleanText,
+      language: lang,
+      gender,
+      rate,
+    });
+    if (token !== activeAssistantSpeechCancelToken) {
+      return false;
+    }
+    if (spokeNative) {
+      options?.onEnd?.();
+      return true;
+    }
+  }
+
+  // 3. Cloud Neural TTS (/api/tts with Gemini TTS) for dynamic Web/PWA text when online
+  const spokeCloud = await tryServerNeuralTts(cleanText, lang, gender, rate, token);
+  if (token !== activeAssistantSpeechCancelToken) {
+    return false;
+  }
+  if (spokeCloud) {
+    options?.onEnd?.();
+    return true;
+  }
+
+  // 4. Offline / Static Web SpeechSynthesis fallback
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+    options?.onEnd?.();
+    return false;
+  }
+
+  try {
+    let voices = window.speechSynthesis.getVoices();
+    if (voices.length === 0) {
+      await new Promise<void>((resolve) => {
+        let done = false;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          resolve();
+        };
+        const t = window.setTimeout(finish, 750);
+        const handler = () => {
+          window.clearTimeout(t);
+          window.speechSynthesis.removeEventListener?.('voiceschanged', handler);
+          finish();
+        };
+        window.speechSynthesis.addEventListener?.('voiceschanged', handler);
+      });
+      if (token !== activeAssistantSpeechCancelToken) {
+        options?.onEnd?.();
+        return false;
+      }
+      voices = window.speechSynthesis.getVoices();
+    }
+
+    const picked = pickSpeechSynthesisVoice(voices, lang, gender);
+    if (lang === 'fa' && !picked.voice) {
+      options?.onEnd?.();
+      return false;
+    }
+
+    return await new Promise<boolean>((resolve) => {
+      let settled = false;
+      const finish = (ok: boolean) => {
+        if (settled) return;
+        settled = true;
+        if (activeAssistantEndTimer !== null) {
+          clearTimeout(activeAssistantEndTimer);
+          activeAssistantEndTimer = null;
+        }
+        options?.onEnd?.();
+        resolve(ok);
+      };
+
+      const utterance = new SpeechSynthesisUtterance(cleanText);
+      if (picked.voice) {
+        utterance.voice = picked.voice;
+        utterance.lang = picked.voice.lang || (lang === 'en' ? 'en-US' : 'fa-IR');
+      } else {
+        utterance.lang = lang === 'en' ? 'en-US' : 'fa-IR';
+      }
+
+      if (gender === 'male') {
+        utterance.pitch = picked.matchedGender ? 1.08 : 0.96;
+        utterance.rate = Math.max(0.85, rate);
+      } else {
+        utterance.pitch = picked.matchedGender ? 1.24 : 1.36;
+        utterance.rate = Math.max(0.9, rate * 1.02);
+      }
+
+      utterance.onend = () => finish(true);
+      utterance.onerror = () => finish(false);
+
+      const estMs = Math.max(3000, Math.min(18000, cleanText.length * 140 + 2000));
+      activeAssistantEndTimer = window.setTimeout(() => finish(true), estMs);
+
+      window.speechSynthesis.cancel();
+      window.speechSynthesis.speak(utterance);
+    });
+  } catch (e) {
+    console.warn('Assistant TTS failed:', e);
+    options?.onEnd?.();
+    return false;
+  }
+};
+
 export const speakReminderText = (
   title: string,
   category?: Category,
   rate = 1.0,
-  lang: 'fa' | 'en' = 'fa'
+  lang: 'fa' | 'en' = 'fa',
+  gender: TtsVoiceGender = 'female'
 ) => {
-  if (!('speechSynthesis' in window)) return;
-
-  try {
-    window.speechSynthesis.cancel();
-    let text = '';
-    if (lang === 'en') {
-      if (category) {
-        const categoryLabel =
-          category === 'work' ? 'Work' : category === 'family' ? 'Family' : 'General';
-        text = `Reminder for ${categoryLabel}: ${title}`;
-      } else {
-        text = title;
-      }
+  let text = '';
+  if (lang === 'en') {
+    if (category) {
+      const categoryLabel =
+        category === 'work' ? 'Work' : category === 'family' ? 'Family' : 'General';
+      text = `Reminder for ${categoryLabel}: ${title}`;
     } else {
-      if (category) {
-        const categoryLabel =
-          category === 'work' ? 'کاری' : category === 'family' ? 'خانوادگی' : 'عمومی';
-        text = `یادآورِ ${categoryLabel}: ${title}`;
-      } else {
-        text = title;
-      }
+      text = title;
     }
-
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = lang === 'en' ? 'en-US' : 'fa-IR';
-    utterance.rate = rate;
-    utterance.pitch = 1.0;
-
-    const voices = window.speechSynthesis.getVoices();
-    const targetVoice = voices.find((v) =>
-      lang === 'en' ? v.lang.includes('en') : v.lang.includes('fa') || v.lang.includes('ar')
-    );
-    if (targetVoice) {
-      utterance.voice = targetVoice;
+  } else {
+    if (category) {
+      const categoryLabel =
+        category === 'work' ? 'کاری' : category === 'family' ? 'خانوادگی' : 'عمومی';
+      text = `یادآورِ ${categoryLabel}: ${title}`;
+    } else {
+      text = title;
     }
-
-    window.speechSynthesis.speak(utterance);
-  } catch (e) {
-    console.warn('Speech synthesis failed:', e);
   }
+
+  speakAssistantQuestion(text, { language: lang, gender, rate }).catch(() => {});
 };

@@ -240,6 +240,18 @@ jobs:
           if 'android:allowBackup="true"' in text:
               text = text.replace('android:allowBackup="true"', 'android:allowBackup="false"')
 
+          if 'android:scheme="yaad"' not in text and '</activity>' in text:
+              gift_intent = "\n".join([
+                  '            <intent-filter>',
+                  '                <action android:name="android.intent.action.VIEW" />',
+                  '                <category android:name="android.intent.category.DEFAULT" />',
+                  '                <category android:name="android.intent.category.BROWSABLE" />',
+                  '                <data android:scheme="yaad" android:host="gift" />',
+                  '            </intent-filter>',
+                  '        </activity>',
+              ])
+              text = text.replace('</activity>', gift_intent, 1)
+
           path.write_text(text, encoding="utf-8")
           PY
 

@@ -48,7 +48,17 @@ service cloud.firestore {
 
     function isValidLaunchOfferClaim(data, uid) {
       return data.keys().hasAll(['uid', 'userNumber', 'batch', 'claimedAt']) &&
-        data.keys().hasOnly(['uid', 'userNumber', 'batch', 'claimedAt', 'recoveredFromHash']) &&
+        data.keys().hasOnly([
+          'uid',
+          'userNumber',
+          'batch',
+          'claimedAt',
+          'recoveredFromHash',
+          'isGiftRecipient',
+          'redeemedGiftHash',
+          'giftIssuedHash',
+          'giftIssuedAt'
+        ]) &&
         data.uid is string &&
         data.uid.size() >= 1 &&
         data.uid.size() <= 128 &&
@@ -61,13 +71,17 @@ service cloud.firestore {
         data.batch is int &&
         (data.batch == 1 || data.batch == 2) &&
         data.batch == expectedBatchForNumber(data.userNumber) &&
-        data.claimedAt == request.time &&
-        (!('recoveredFromHash' in data) || isValidSha256Hex(data.recoveredFromHash));
+        data.claimedAt is timestamp &&
+        (!('recoveredFromHash' in data) || isValidSha256Hex(data.recoveredFromHash)) &&
+        (!('isGiftRecipient' in data) || data.isGiftRecipient is bool) &&
+        (!('redeemedGiftHash' in data) || isValidSha256Hex(data.redeemedGiftHash)) &&
+        (!('giftIssuedHash' in data) || isValidSha256Hex(data.giftIssuedHash)) &&
+        (!('giftIssuedAt' in data) || data.giftIssuedAt is timestamp);
     }
 
     function isValidLaunchOfferRecovery(data) {
       return data.keys().hasAll(['uid', 'userNumber', 'batch', 'createdAt']) &&
-        data.keys().hasOnly(['uid', 'userNumber', 'batch', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'userNumber', 'batch', 'isGiftRecipient', 'giftIssuedHash', 'createdAt']) &&
         data.uid is string &&
         data.uid.size() >= 1 &&
         data.uid.size() <= 128 &&
@@ -79,11 +93,49 @@ service cloud.firestore {
         data.batch is int &&
         (data.batch == 1 || data.batch == 2) &&
         data.batch == expectedBatchForNumber(data.userNumber) &&
+        (!('isGiftRecipient' in data) || data.isGiftRecipient is bool) &&
+        (!('giftIssuedHash' in data) || isValidSha256Hex(data.giftIssuedHash)) &&
         data.createdAt == request.time;
+    }
+
+    function isValidGiftInviteCreate(data) {
+      return data.keys().hasAll(['issuerUid', 'issuerUserNumber', 'batch', 'status', 'createdAt']) &&
+        data.keys().hasOnly(['issuerUid', 'issuerUserNumber', 'batch', 'status', 'createdAt']) &&
+        isValidId(data.issuerUid) &&
+        data.issuerUid == request.auth.uid &&
+        data.issuerUserNumber is int &&
+        data.issuerUserNumber >= 1 &&
+        data.issuerUserNumber <= 730 &&
+        data.batch is int &&
+        (data.batch == 1 || data.batch == 2) &&
+        data.batch == expectedBatchForNumber(data.issuerUserNumber) &&
+        data.status == 'available' &&
+        data.createdAt == request.time;
+    }
+
+    function isValidGiftInviteRedeem(data) {
+      return data.keys().hasAll(['issuerUid', 'issuerUserNumber', 'batch', 'status', 'createdAt', 'redeemedByUid', 'redeemedAt']) &&
+        data.keys().hasOnly(['issuerUid', 'issuerUserNumber', 'batch', 'status', 'createdAt', 'redeemedByUid', 'redeemedAt']) &&
+        isValidId(data.issuerUid) &&
+        data.issuerUserNumber is int &&
+        data.issuerUserNumber >= 1 &&
+        data.issuerUserNumber <= 730 &&
+        data.batch is int &&
+        (data.batch == 1 || data.batch == 2) &&
+        data.status == 'redeemed' &&
+        data.createdAt is timestamp &&
+        isValidId(data.redeemedByUid) &&
+        data.redeemedByUid == request.auth.uid &&
+        data.redeemedAt == request.time;
     }
 
     function isAtomicCounterClaim(data) {
       return !('recoveredFromHash' in data) &&
+        (!('isGiftRecipient' in data) || data.isGiftRecipient == false) &&
+        !('redeemedGiftHash' in data) &&
+        !('giftIssuedHash' in data) &&
+        !('giftIssuedAt' in data) &&
+        data.claimedAt == request.time &&
         existsAfter(/databases/$(database)/documents/launch_offer/counter) &&
         getAfter(/databases/$(database)/documents/launch_offer/counter).data.lastUid == request.auth.uid &&
         getAfter(/databases/$(database)/documents/launch_offer/counter).data.count == data.userNumber &&
@@ -96,10 +148,52 @@ service cloud.firestore {
     function isAtomicRecoveryClaim(data) {
       return ('recoveredFromHash' in data) &&
         isValidSha256Hex(data.recoveredFromHash) &&
+        data.claimedAt == request.time &&
         exists(/databases/$(database)/documents/launch_recovery/$(data.recoveredFromHash)) &&
         !existsAfter(/databases/$(database)/documents/launch_recovery/$(data.recoveredFromHash)) &&
         get(/databases/$(database)/documents/launch_recovery/$(data.recoveredFromHash)).data.userNumber == data.userNumber &&
-        get(/databases/$(database)/documents/launch_recovery/$(data.recoveredFromHash)).data.batch == data.batch;
+        get(/databases/$(database)/documents/launch_recovery/$(data.recoveredFromHash)).data.batch == data.batch &&
+        (!('isGiftRecipient' in get(/databases/$(database)/documents/launch_recovery/$(data.recoveredFromHash)).data) ||
+         get(/databases/$(database)/documents/launch_recovery/$(data.recoveredFromHash)).data.isGiftRecipient == false ||
+         (('isGiftRecipient' in data) && data.isGiftRecipient == true)) &&
+        (!('giftIssuedHash' in get(/databases/$(database)/documents/launch_recovery/$(data.recoveredFromHash)).data) ||
+         (('giftIssuedHash' in data) &&
+          data.giftIssuedHash == get(/databases/$(database)/documents/launch_recovery/$(data.recoveredFromHash)).data.giftIssuedHash));
+    }
+
+    function isAtomicGiftRedeemClaim(data) {
+      return ('isGiftRecipient' in data) &&
+        data.isGiftRecipient == true &&
+        ('redeemedGiftHash' in data) &&
+        isValidSha256Hex(data.redeemedGiftHash) &&
+        !('recoveredFromHash' in data) &&
+        !('giftIssuedHash' in data) &&
+        !('giftIssuedAt' in data) &&
+        data.claimedAt == request.time &&
+        exists(/databases/$(database)/documents/gift_invites/$(data.redeemedGiftHash)) &&
+        get(/databases/$(database)/documents/gift_invites/$(data.redeemedGiftHash)).data.status == 'available' &&
+        get(/databases/$(database)/documents/gift_invites/$(data.redeemedGiftHash)).data.issuerUid != request.auth.uid &&
+        get(/databases/$(database)/documents/gift_invites/$(data.redeemedGiftHash)).data.batch == data.batch &&
+        get(/databases/$(database)/documents/gift_invites/$(data.redeemedGiftHash)).data.issuerUserNumber == data.userNumber &&
+        existsAfter(/databases/$(database)/documents/gift_invites/$(data.redeemedGiftHash)) &&
+        getAfter(/databases/$(database)/documents/gift_invites/$(data.redeemedGiftHash)).data.status == 'redeemed' &&
+        getAfter(/databases/$(database)/documents/gift_invites/$(data.redeemedGiftHash)).data.redeemedByUid == request.auth.uid;
+    }
+
+    function isAtomicGiftIssueClaimUpdate(data) {
+      return incoming().diff(existing()).affectedKeys().hasOnly(['giftIssuedHash', 'giftIssuedAt']) &&
+        (!('isGiftRecipient' in existing()) || existing().isGiftRecipient == false) &&
+        !('giftIssuedHash' in existing()) &&
+        ('giftIssuedHash' in data) &&
+        isValidSha256Hex(data.giftIssuedHash) &&
+        ('giftIssuedAt' in data) &&
+        data.giftIssuedAt == request.time &&
+        !exists(/databases/$(database)/documents/gift_invites/$(data.giftIssuedHash)) &&
+        existsAfter(/databases/$(database)/documents/gift_invites/$(data.giftIssuedHash)) &&
+        getAfter(/databases/$(database)/documents/gift_invites/$(data.giftIssuedHash)).data.issuerUid == request.auth.uid &&
+        getAfter(/databases/$(database)/documents/gift_invites/$(data.giftIssuedHash)).data.issuerUserNumber == existing().userNumber &&
+        getAfter(/databases/$(database)/documents/gift_invites/$(data.giftIssuedHash)).data.batch == existing().batch &&
+        getAfter(/databases/$(database)/documents/gift_invites/$(data.giftIssuedHash)).data.status == 'available';
     }
 
     // Singleton counter document: /launch_offer/counter
@@ -116,7 +210,9 @@ service cloud.firestore {
         !exists(/databases/$(database)/documents/launch_claims/$(request.auth.uid)) &&
         existsAfter(/databases/$(database)/documents/launch_claims/$(request.auth.uid)) &&
         getAfter(/databases/$(database)/documents/launch_claims/$(request.auth.uid)).data.userNumber == 1 &&
-        getAfter(/databases/$(database)/documents/launch_claims/$(request.auth.uid)).data.batch == 1;
+        getAfter(/databases/$(database)/documents/launch_claims/$(request.auth.uid)).data.batch == 1 &&
+        (!('isGiftRecipient' in getAfter(/databases/$(database)/documents/launch_claims/$(request.auth.uid)).data) ||
+         getAfter(/databases/$(database)/documents/launch_claims/$(request.auth.uid)).data.isGiftRecipient == false);
 
       allow update: if isSignedIn() &&
         docId == 'counter' &&
@@ -128,14 +224,14 @@ service cloud.firestore {
         existsAfter(/databases/$(database)/documents/launch_claims/$(request.auth.uid)) &&
         getAfter(/databases/$(database)/documents/launch_claims/$(request.auth.uid)).data.userNumber == incoming().count &&
         (getAfter(/databases/$(database)/documents/launch_claims/$(request.auth.uid)).data.batch == 1 ||
-         getAfter(/databases/$(database)/documents/launch_claims/$(request.auth.uid)).data.batch == 2);
+         getAfter(/databases/$(database)/documents/launch_claims/$(request.auth.uid)).data.batch == 2) &&
+        (!('isGiftRecipient' in getAfter(/databases/$(database)/documents/launch_claims/$(request.auth.uid)).data) ||
+         getAfter(/databases/$(database)/documents/launch_claims/$(request.auth.uid)).data.isGiftRecipient == false);
 
       allow delete: if false;
     }
 
     // Per-UID claim document: /launch_claims/{uid}
-    // Created either once via atomic counter increment (1..730, batch 1 or 2)
-    // OR created/updated via atomic consumption of a valid one-time /launch_recovery/{hash} document.
     match /launch_claims/{uid} {
       allow get: if isSignedIn() && isValidId(uid) && request.auth.uid == uid;
       allow list: if false;
@@ -144,24 +240,25 @@ service cloud.firestore {
         isValidId(uid) &&
         request.auth.uid == uid &&
         isValidLaunchOfferClaim(incoming(), uid) &&
-        (isAtomicCounterClaim(incoming()) || isAtomicRecoveryClaim(incoming()));
+        (isAtomicCounterClaim(incoming()) ||
+         isAtomicRecoveryClaim(incoming()) ||
+         isAtomicGiftRedeemClaim(incoming()));
 
       allow update: if isSignedIn() &&
         isValidId(uid) &&
         request.auth.uid == uid &&
         isValidLaunchOfferClaim(incoming(), uid) &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['userNumber', 'batch', 'claimedAt', 'recoveredFromHash']) &&
         incoming().uid == existing().uid &&
-        isAtomicRecoveryClaim(incoming());
+        (isAtomicGiftIssueClaimUpdate(incoming()) ||
+         (incoming().diff(existing()).affectedKeys().hasOnly(['userNumber', 'batch', 'claimedAt', 'recoveredFromHash', 'isGiftRecipient', 'giftIssuedHash']) &&
+          (!('isGiftRecipient' in existing()) || existing().isGiftRecipient == false || (('isGiftRecipient' in incoming()) && incoming().isGiftRecipient == true)) &&
+          (!('giftIssuedHash' in existing()) || (('giftIssuedHash' in incoming()) && incoming().giftIssuedHash == existing().giftIssuedHash)) &&
+          isAtomicRecoveryClaim(incoming())));
 
       allow delete: if false;
     }
 
     // One-time recovery document: /launch_recovery/{hash}
-    // Document ID is the lowercase SHA-256 hex digest of the user's 12-char recovery code.
-    // Listing is strictly forbidden (allow list: if false).
-    // Creation requires the caller to hold a matching /launch_claims/{uid} document.
-    // Deletion is allowed only when consumed in an atomic recovery transaction (or rotated by its owner).
     match /launch_recovery/{hash} {
       allow get: if isSignedIn() && isValidSha256Hex(hash);
       allow list: if false;
@@ -172,7 +269,14 @@ service cloud.firestore {
         existsAfter(/databases/$(database)/documents/launch_claims/$(request.auth.uid)) &&
         getAfter(/databases/$(database)/documents/launch_claims/$(request.auth.uid)).data.uid == request.auth.uid &&
         getAfter(/databases/$(database)/documents/launch_claims/$(request.auth.uid)).data.userNumber == incoming().userNumber &&
-        getAfter(/databases/$(database)/documents/launch_claims/$(request.auth.uid)).data.batch == incoming().batch;
+        getAfter(/databases/$(database)/documents/launch_claims/$(request.auth.uid)).data.batch == incoming().batch &&
+        ((!('isGiftRecipient' in getAfter(/databases/$(database)/documents/launch_claims/$(request.auth.uid)).data) ||
+          getAfter(/databases/$(database)/documents/launch_claims/$(request.auth.uid)).data.isGiftRecipient == false)
+          ? (!('isGiftRecipient' in incoming()) || incoming().isGiftRecipient == false)
+          : (('isGiftRecipient' in incoming()) && incoming().isGiftRecipient == true)) &&
+        (!('giftIssuedHash' in getAfter(/databases/$(database)/documents/launch_claims/$(request.auth.uid)).data) ||
+         (('giftIssuedHash' in incoming()) &&
+          incoming().giftIssuedHash == getAfter(/databases/$(database)/documents/launch_claims/$(request.auth.uid)).data.giftIssuedHash));
 
       allow update: if false;
 
@@ -184,6 +288,42 @@ service cloud.firestore {
           getAfter(/databases/$(database)/documents/launch_claims/$(request.auth.uid)).data.recoveredFromHash == hash &&
           getAfter(/databases/$(database)/documents/launch_claims/$(request.auth.uid)).data.userNumber == existing().userNumber &&
           getAfter(/databases/$(database)/documents/launch_claims/$(request.auth.uid)).data.batch == existing().batch));
+    }
+
+    // One-time friend gift invite document: /gift_invites/{hash}
+    match /gift_invites/{hash} {
+      allow get: if isSignedIn() && isValidSha256Hex(hash);
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+        isValidSha256Hex(hash) &&
+        isValidGiftInviteCreate(incoming()) &&
+        exists(/databases/$(database)/documents/launch_claims/$(request.auth.uid)) &&
+        (!('isGiftRecipient' in get(/databases/$(database)/documents/launch_claims/$(request.auth.uid)).data) ||
+         get(/databases/$(database)/documents/launch_claims/$(request.auth.uid)).data.isGiftRecipient == false) &&
+        !('giftIssuedHash' in get(/databases/$(database)/documents/launch_claims/$(request.auth.uid)).data) &&
+        get(/databases/$(database)/documents/launch_claims/$(request.auth.uid)).data.userNumber == incoming().issuerUserNumber &&
+        get(/databases/$(database)/documents/launch_claims/$(request.auth.uid)).data.batch == incoming().batch &&
+        existsAfter(/databases/$(database)/documents/launch_claims/$(request.auth.uid)) &&
+        getAfter(/databases/$(database)/documents/launch_claims/$(request.auth.uid)).data.giftIssuedHash == hash;
+
+      allow update: if isSignedIn() &&
+        isValidSha256Hex(hash) &&
+        existing().status == 'available' &&
+        existing().issuerUid != request.auth.uid &&
+        isValidGiftInviteRedeem(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'redeemedByUid', 'redeemedAt']) &&
+        incoming().issuerUid == existing().issuerUid &&
+        incoming().issuerUserNumber == existing().issuerUserNumber &&
+        incoming().batch == existing().batch &&
+        !exists(/databases/$(database)/documents/launch_claims/$(request.auth.uid)) &&
+        existsAfter(/databases/$(database)/documents/launch_claims/$(request.auth.uid)) &&
+        getAfter(/databases/$(database)/documents/launch_claims/$(request.auth.uid)).data.isGiftRecipient == true &&
+        getAfter(/databases/$(database)/documents/launch_claims/$(request.auth.uid)).data.redeemedGiftHash == hash &&
+        getAfter(/databases/$(database)/documents/launch_claims/$(request.auth.uid)).data.batch == existing().batch &&
+        getAfter(/databases/$(database)/documents/launch_claims/$(request.auth.uid)).data.userNumber == existing().issuerUserNumber;
+
+      allow delete: if false;
     }
   }
 }

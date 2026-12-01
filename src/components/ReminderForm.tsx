@@ -49,6 +49,7 @@ interface ReminderFormProps {
   onClose: () => void;
   onSave: (reminder: Omit<Reminder, 'id' | 'createdAt' | 'status' | 'postponeCount'>, syncGoogle?: boolean) => void;
   initialData?: Reminder | null;
+  prefillData?: Partial<Reminder> | null;
   googleToken?: string | null;
   savedLocations?: SavedLocation[];
   language?: AppLanguage;
@@ -79,6 +80,7 @@ export const ReminderForm: React.FC<ReminderFormProps> = ({
   onClose,
   onSave,
   initialData,
+  prefillData,
   googleToken,
   language = 'fa',
   hasProAccess = true,
@@ -188,7 +190,11 @@ export const ReminderForm: React.FC<ReminderFormProps> = ({
       return;
     }
 
-    const sessionKey = initialData ? `edit_${initialData.id}_${initialData.dueTimestamp}` : 'new_reminder';
+    const sessionKey = initialData
+      ? `edit_${initialData.id}_${initialData.dueTimestamp}`
+      : prefillData
+      ? `prefill_${prefillData.dueTimestamp || 0}_${prefillData.title || ''}`
+      : 'new_reminder';
     if (initializedSessionRef.current === sessionKey) {
       return; // Already initialized for this open session, do not reset user manual edits!
     }
@@ -241,6 +247,53 @@ export const ReminderForm: React.FC<ReminderFormProps> = ({
         initialData.imageUrl
       );
       setShowMoreOptions(hasExtraData);
+    } else if (prefillData) {
+      const reminderTime =
+        prefillData.dueTimestamp && prefillData.dueTimestamp > Date.now()
+          ? prefillData.dueTimestamp
+          : Date.now() + 2 * 60 * 1000;
+      if (isEn) {
+        const d = new Date(reminderTime);
+        setSelectedYear(d.getFullYear());
+        setSelectedMonth(d.getMonth() + 1);
+        setSelectedDay(d.getDate());
+        setSelectedHour(d.getHours());
+        setSelectedMinute(d.getMinutes());
+      } else {
+        const jalali = getJalaliComponents(reminderTime);
+        setSelectedYear(jalali.year);
+        setSelectedMonth(jalali.month);
+        setSelectedDay(jalali.day);
+        setSelectedHour(jalali.hour);
+        setSelectedMinute(jalali.minute);
+      }
+
+      const preCat = prefillData.category || 'work';
+      const prePrio = prefillData.priority || 'medium';
+      const preLvl = prefillData.priorityLevel || (prePrio === 'high' ? 5 : prePrio === 'medium' ? 3 : 1);
+
+      setTitle(prefillData.title || '');
+      setDescription(prefillData.description || '');
+      setCategory(preCat);
+      setPriority(prePrio);
+      setPriorityLevel(preLvl);
+      setImageUrl(prefillData.imageUrl);
+      setVoiceReadAloud(prefillData.voiceReadAloud ?? true);
+      setRingTune(prefillData.ringTune || preCat);
+      setRecurrence(prefillData.recurrence || 'none');
+      setRecurrenceInterval(prefillData.recurrenceInterval || 1);
+      setRecurrenceCount(prefillData.recurrenceCount);
+      setRecurrenceDaysOfWeek(prefillData.recurrenceDaysOfWeek || []);
+      setRecurrenceCustomDates(prefillData.recurrenceCustomDates || []);
+
+      const hasExtraData = !!(
+        prefillData.description ||
+        preCat !== 'work' ||
+        prePrio !== 'medium' ||
+        (prefillData.recurrence && prefillData.recurrence !== 'none') ||
+        prefillData.imageUrl
+      );
+      setShowMoreOptions(hasExtraData);
     } else {
       // Creating new reminder: default date & time is automatically set to current time + 2 minutes on each open
       const defaultTime = Date.now() + 2 * 60 * 1000;
@@ -280,7 +333,7 @@ export const ReminderForm: React.FC<ReminderFormProps> = ({
     return () => {
       stopVoiceListening();
     };
-  }, [isOpen, initialData]);
+  }, [isOpen, initialData, prefillData]);
 
   // Virtual keyboard tracking: keeps footer button pinned directly above virtual keyboard
   const [viewportHeight, setViewportHeight] = useState<number | null>(null);
@@ -617,8 +670,8 @@ export const ReminderForm: React.FC<ReminderFormProps> = ({
         recurrenceCount: recurrence !== 'none' && recurrenceCount && recurrenceCount > 0 ? recurrenceCount : undefined,
         recurrenceDaysOfWeek: recurrence === 'weekly' ? recurrenceDaysOfWeek : undefined,
         recurrenceCustomDates: recurrence === 'custom_dates' ? recurrenceCustomDates : undefined,
-        geofence: initialData?.geofence,
-        sourceApp: !isNativeAndroidApp() && isListening ? 'voice' : 'manual',
+        geofence: initialData?.geofence ?? prefillData?.geofence,
+        sourceApp: (!isNativeAndroidApp() && isListening) || prefillData?.sourceApp === 'voice' ? 'voice' : 'manual',
       },
       !isNativeAndroidApp() && syncWithGoogle
     );

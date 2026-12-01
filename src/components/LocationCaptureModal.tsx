@@ -36,6 +36,7 @@ interface LocationCaptureModalProps {
   onSave: (location: Omit<SavedLocation, 'id' | 'createdAt'>, createReminder?: boolean) => void;
   onUpdateLocation?: (id: string, location: Partial<SavedLocation>) => void;
   editingLocation?: SavedLocation | null;
+  prefillData?: Partial<SavedLocation> | null;
   language?: AppLanguage;
   focusGeofenceRadius?: boolean;
   hasProAccess?: boolean;
@@ -48,6 +49,7 @@ export const LocationCaptureModal: React.FC<LocationCaptureModalProps> = ({
   onSave,
   onUpdateLocation,
   editingLocation,
+  prefillData,
   language = 'fa',
   focusGeofenceRadius = false,
   hasProAccess = true,
@@ -259,6 +261,45 @@ export const LocationCaptureModal: React.FC<LocationCaptureModalProps> = ({
             });
           }, 220);
         }
+      } else if (prefillData) {
+        const formattedTitle = prefillData.title ? formatSavedLocationTitle(prefillData.title, language) : '';
+        titleRef.current = formattedTitle;
+        setTitle(formattedTitle);
+        setDescription(prefillData.description || '');
+        if (
+          typeof prefillData.latitude === 'number' &&
+          typeof prefillData.longitude === 'number' &&
+          Number.isFinite(prefillData.latitude) &&
+          Number.isFinite(prefillData.longitude)
+        ) {
+          setLatitude(prefillData.latitude);
+          setLongitude(prefillData.longitude);
+          setLatInput(prefillData.latitude.toFixed(6));
+          setLngInput(prefillData.longitude.toFixed(6));
+          setAccuracy(prefillData.accuracy ?? null);
+        } else {
+          setLatitude(null);
+          setLongitude(null);
+          setLatInput('');
+          setLngInput('');
+          setAccuracy(null);
+          fetchCurrentLocation();
+        }
+        setAddress(prefillData.address || '');
+        setPhotoUrl(prefillData.photoUrl || null);
+        if (prefillData.geofence) {
+          setEnableGeofence(prefillData.geofence.enabled !== false);
+          setGeofenceRadius(prefillData.geofence.radius || 100);
+          setGeofenceTriggerOn(prefillData.geofence.triggerOn === 'exit' ? 'exit' : 'enter');
+          setGeofenceCustomMessage(prefillData.geofence.customMessage || '');
+          setGeofencePlayAudio(prefillData.geofence.playAudio !== false);
+        } else {
+          setEnableGeofence(false);
+          setGeofenceRadius(100);
+          setGeofenceTriggerOn('enter');
+          setGeofenceCustomMessage('');
+          setGeofencePlayAudio(true);
+        }
       } else {
         // همیشه هنگام ثبت مکان جدید، مقادیر قبلی را پاک کن و موقعیت فعلی را از GPS دریافت کن
         titleRef.current = '';
@@ -288,7 +329,7 @@ export const LocationCaptureModal: React.FC<LocationCaptureModalProps> = ({
         }, 20);
       }
     }
-  }, [isOpen, editingLocation, focusGeofenceRadius]);
+  }, [isOpen, editingLocation, prefillData, focusGeofenceRadius]);
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];

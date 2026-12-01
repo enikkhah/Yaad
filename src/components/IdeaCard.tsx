@@ -19,6 +19,7 @@ import {
 import { formatJalaliFull } from '../utils/jalali';
 import { usePersistentMediaUrl } from '../utils/mediaStorage';
 import { isNativeAndroidApp } from '../utils/nativePermissions';
+import { ProBadge } from './ProBadge';
 
 interface IdeaCardProps {
   idea: IdeaNote;
@@ -27,9 +28,10 @@ interface IdeaCardProps {
   onSetReminder?: (idea: IdeaNote) => void;
   onViewImage?: (url: string) => void;
   language?: AppLanguage;
+  hasProAccess?: boolean;
 }
 
-export const IdeaCard: React.FC<IdeaCardProps> = ({ idea, onDelete, onEdit, onSetReminder, onViewImage, language = 'fa' }) => {
+export const IdeaCard: React.FC<IdeaCardProps> = ({ idea, onDelete, onEdit, onSetReminder, onViewImage, language = 'fa', hasProAccess = true }) => {
   const [drawingLoaded, setDrawingLoaded] = useState(false);
   const resolvedAudioUrl = usePersistentMediaUrl(idea.audioRecordUrl);
   const resolvedVideoUrl = usePersistentMediaUrl(idea.videoRecordUrl);
@@ -103,10 +105,11 @@ export const IdeaCard: React.FC<IdeaCardProps> = ({ idea, onDelete, onEdit, onSe
               <button
                 type="button"
                 onClick={() => onEdit(idea)}
-                className="p-2 rounded-xl text-stone-400 hover:text-indigo-400 hover:bg-stone-800 transition-colors cursor-pointer"
+                className="p-2 rounded-xl text-stone-400 hover:text-indigo-400 hover:bg-stone-800 transition-colors cursor-pointer flex items-center gap-1"
                 title={language === 'en' ? 'Edit idea' : 'ویرایش ایده'}
               >
                 <Pencil className="w-4 h-4" />
+                <ProBadge locked={!hasProAccess} />
               </button>
             )}
             <button

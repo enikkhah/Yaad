@@ -2,7 +2,7 @@ import { readFileSync } from 'fs';
 
 /**
  * Security Rules Specification & Dirty Dozen Verification Suite
- * Validates that firestore.rules enforces all 12 Dirty Dozen invariants.
+ * Validates that firestore.rules enforces all invariants for launch offer, recovery, and one-time friend gifts.
  */
 export function verifyFirestoreRulesStatic(): boolean {
   const rules = readFileSync('firestore.rules', 'utf8');
@@ -15,7 +15,10 @@ export function verifyFirestoreRulesStatic(): boolean {
     'isValidSha256Hex',
     'isAtomicCounterClaim',
     'isAtomicRecoveryClaim',
+    'isAtomicGiftRedeemClaim',
+    'isAtomicGiftIssueClaimUpdate',
     'match /launch_recovery/{hash}',
+    'match /gift_invites/{hash}',
     'allow list: if false;',
   ];
 

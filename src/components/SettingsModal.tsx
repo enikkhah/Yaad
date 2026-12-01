@@ -37,6 +37,7 @@ import {
   Crown,
   Gift,
   Check,
+  Copy,
   RefreshCw,
   Unlink
 } from 'lucide-react';
@@ -49,9 +50,14 @@ import { ProBadge } from './ProBadge';
 import {
   ProEntitlementState,
   ProFeatureId,
+  reconcileProEntitlement,
   recoverLaunchOfferGiftByCode,
 } from '../utils/proEntitlement';
-import { getBillingProvider, isPurchaseStateValid } from '../utils/billingProvider';
+import {
+  buildGiftDeepLink,
+  issuePioneerGiftInvite,
+  refreshPioneerGiftStatus,
+} from '../utils/launchOffer';
 import { 
   setGeofenceTrackingEnabled
 } from '../utils/geofenceManager';
@@ -168,48 +174,43 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const importBackupInputRef = useRef<HTMLInputElement | null>(null);
   const folderRestoreInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Gift Pro to a friend state (for verified paid Pro users only)
-  const [verifiedGiftSku, setVerifiedGiftSku] = useState<'yaad_pro_lifetime' | 'yaad_pro_1y' | null>(null);
+  // Pioneer one-time friend gift state (only for 730 pioneer accounts, never for gift recipients)
+  const [isIssuingGift, setIsIssuingGift] = useState(false);
   const [giftToastMessage, setGiftToastMessage] = useState<string | null>(null);
+  const [giftErrorMessage, setGiftErrorMessage] = useState<string | null>(null);
   const giftToastTimeoutRef = useRef<number | null>(null);
 
   useEffect(() => {
-    if (!proEntitlement?.hasPaidPro) {
-      setVerifiedGiftSku(null);
+    if (!isOpen || !proEntitlement?.isPioneer || !proEntitlement.launchOffer?.giftIssuedHash) {
       return;
     }
-
-    // 1. Resolve from cached verified activePurchase
-    const cachedProductId = proEntitlement.activePurchase?.productId || '';
-    if (cachedProductId === 'yaad_pro_lifetime' || cachedProductId.includes('lifetime') || proEntitlement.reason === 'paid_lifetime') {
-      setVerifiedGiftSku('yaad_pro_lifetime');
-    } else if (cachedProductId === 'yaad_pro_1y' || cachedProductId.includes('1y') || proEntitlement.reason === 'paid_1y') {
-      setVerifiedGiftSku('yaad_pro_1y');
-    }
-
-    // 2. Also verify against live store purchases list when modal opens
-    if (!isOpen) return;
-    const provider = getBillingProvider(proEntitlement.store);
-    if (!provider.isAvailable()) return;
-
     let active = true;
-    provider
-      .queryPurchases(['yaad_pro_lifetime', 'yaad_pro_1y'])
-      .then((res) => {
-        if (!active || res.offlineOrUnavailable || !Array.isArray(res.purchases)) return;
-        const validPurchases = res.purchases.filter((p) => isPurchaseStateValid(p.purchaseState));
-        if (validPurchases.some((p) => p.productId === 'yaad_pro_lifetime')) {
-          setVerifiedGiftSku('yaad_pro_lifetime');
-        } else if (validPurchases.some((p) => p.productId === 'yaad_pro_1y')) {
-          setVerifiedGiftSku('yaad_pro_1y');
+    refreshPioneerGiftStatus()
+      .then((updated) => {
+        if (!active || !updated) return;
+        if (updated.giftRedeemedByOther !== proEntitlement.launchOffer?.giftRedeemedByOther) {
+          reconcileProEntitlement({
+            language: currentLanguage,
+            skipStoreQuery: true,
+          })
+            .then((nextState) => {
+              if (active) onEntitlementUpdated?.(nextState);
+            })
+            .catch(() => {});
         }
       })
       .catch(() => {});
-
     return () => {
       active = false;
     };
-  }, [isOpen, proEntitlement]);
+  }, [
+    isOpen,
+    proEntitlement?.isPioneer,
+    proEntitlement?.launchOffer?.giftIssuedHash,
+    proEntitlement?.launchOffer?.giftRedeemedByOther,
+    currentLanguage,
+    onEntitlementUpdated,
+  ]);
 
   useEffect(() => {
     return () => {
@@ -220,66 +221,126 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   }, []);
 
   const showGiftCopiedToast = (msg: string) => {
+    setGiftErrorMessage(null);
     setGiftToastMessage(msg);
     if (giftToastTimeoutRef.current) {
       window.clearTimeout(giftToastTimeoutRef.current);
     }
     giftToastTimeoutRef.current = window.setTimeout(() => {
       setGiftToastMessage(null);
-    }, 4000);
+    }, 4500);
   };
 
-  const handleShareProGift = async () => {
-    if (!proEntitlement?.hasPaidPro || !verifiedGiftSku) return;
-
-    const isLifetime = verifiedGiftSku === 'yaad_pro_lifetime';
-    const planLabel = isLifetime ? 'اشتراک دائمی' : 'اشتراک یک‌ساله';
-    const giftCode = isLifetime ? 'YAAD-LIFE-GIFT' : 'YAAD-1Y-GIFT';
-
-    const giftText = `سلام! من برای کارهام از اپلیکیشن «یاد» استفاده می‌کنم. چون ${planLabel} این برنامه رو دارم، یک کد هدیه بهم داده تا یکی از دوستام هم بتونه نسخه حرفه‌ایش رو کاملاً رایگان فعال کنه.
-اگر به کارت میاد می‌تونی از لینک‌های زیر نصبش کنی و این کد رو داخل برنامه بزنی: ${giftCode}
-لینک کافه‌بازار:
-https://cafebazaar.ir/app/com.yaad.reminder
-لینک مایکت:
-https://myket.ir/app/com.yaad.reminder`;
-
-    const copyFallback = async () => {
-      try {
-        if (navigator?.clipboard?.writeText) {
-          await navigator.clipboard.writeText(giftText);
-        } else {
-          const textArea = document.createElement('textarea');
-          textArea.value = giftText;
-          textArea.style.position = 'fixed';
-          textArea.style.opacity = '0';
-          document.body.appendChild(textArea);
-          textArea.select();
-          document.execCommand('copy');
-          document.body.removeChild(textArea);
-        }
-        showGiftCopiedToast('متن هدیه کپی شد. حالا می‌تونید برای دوستتون بفرستید.');
-      } catch {
-        showGiftCopiedToast('متن هدیه کپی شد. حالا می‌تونید برای دوستتون بفرستید.');
+  const copyTextSafely = async (text: string): Promise<void> => {
+    try {
+      if (navigator?.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        return;
       }
-    };
+    } catch {
+      // fall back to execCommand
+    }
+    const textArea = document.createElement('textarea');
+    textArea.value = text;
+    textArea.style.position = 'fixed';
+    textArea.style.opacity = '0';
+    document.body.appendChild(textArea);
+    textArea.select();
+    document.execCommand('copy');
+    document.body.removeChild(textArea);
+  };
+
+  const handleIssuePioneerGift = async () => {
+    if (!proEntitlement?.isPioneer || proEntitlement.isGiftRecipient || isIssuingGift) return;
+    setIsIssuingGift(true);
+    setGiftErrorMessage(null);
+    try {
+      const res = await issuePioneerGiftInvite();
+      const nextState = await reconcileProEntitlement({
+        language: currentLanguage,
+        skipStoreQuery: true,
+      });
+      onEntitlementUpdated?.(nextState);
+      if (res.ok && res.giftCode) {
+        showGiftCopiedToast(
+          isFa
+            ? 'کد و لینک هدیه یک‌بارمصرف شما ساخته شد! می‌توانید آن را برای یک دوست بفرستید.'
+            : 'Your one-time gift code & link is ready to share with one friend!'
+        );
+      } else {
+        setGiftErrorMessage(
+          res.errorCode === 'RECIPIENT_CANNOT_GIFT'
+            ? isFa
+              ? 'اکانت‌های هدیه‌گرفته امکان انتقال مجدد هدیه به دیگری را ندارند.'
+              : 'Gifted accounts cannot be re-gifted.'
+            : res.errorCode === 'ALREADY_ISSUED_ELSEWHERE'
+            ? isFa
+              ? 'سهمیه ۱ هدیه این حساب قبلاً صادر شده است.'
+              : 'Your single gift quota has already been issued.'
+            : isFa
+            ? 'برای ساخت کد هدیه یک‌بارمصرف، اتصال اینترنت را بررسی کنید و دوباره تلاش کنید.'
+            : 'Could not generate gift code. Please check your internet connection.'
+        );
+      }
+    } finally {
+      setIsIssuingGift(false);
+    }
+  };
+
+  const handleShareProGift = async (giftCode: string) => {
+    if (!proEntitlement?.isPioneer || !giftCode) return;
+
+    const isLifetime = proEntitlement.launchOffer?.batch === 1;
+    const planLabel = isLifetime ? 'پرو مادام‌العمر رایگان' : 'پرو یک‌ساله رایگان';
+    const deepLink = buildGiftDeepLink(giftCode);
+
+    const giftText = isFa
+      ? `سلام! من از اپلیکیشن «یاد» برای مدیریت یادآورها، مناسبت‌ها و ایده‌هام استفاده می‌کنم.
+به عنوان یکی از کاربران پیشتاز، یک هدیه یک‌بارمصرف (${planLabel} + آپدیت‌های بعدی رایگان) برات دارم که فقط با این کد/لینک فعال می‌شه:
+
+کد هدیه: ${giftCode}
+لینک فعال‌سازی مستقیم در اپ: ${deepLink}
+
+اگر برنامه رو نداری از کافه‌بازار یا مایکت نصب کن و در بخش «نسخه Pro» کد بالا رو وارد کن:
+کافه‌بازار: https://cafebazaar.ir/app/com.yaad.reminder
+مایکت: https://myket.ir/app/com.yaad.reminder`
+      : `Hi! I use YAAD for reminders, occasions & ideas. As a pioneer user, I have a one-time free ${
+          isLifetime ? 'Lifetime Pro' : '1-Year Pro'
+        } (+ free future updates) gift for you:
+
+Gift Code: ${giftCode}
+Direct App Link: ${deepLink}
+
+Cafe Bazaar: https://cafebazaar.ir/app/com.yaad.reminder
+Myket: https://myket.ir/app/com.yaad.reminder`;
 
     try {
       const canShareRes = await Share.canShare().catch(() => ({ value: false }));
       if (canShareRes?.value) {
         await Share.share({
-          title: 'هدیه نسخه Pro به یک دوست',
+          title: isFa ? 'هدیه نسخه Pro یاد به یک دوست' : 'Gift YAAD Pro to a Friend',
           text: giftText,
-          dialogTitle: 'هدیه نسخه Pro به یک دوست',
+          dialogTitle: isFa ? 'ارسال هدیه نسخه Pro' : 'Send Pro Gift',
         });
         return;
       }
-      await copyFallback();
+      await copyTextSafely(giftText);
+      showGiftCopiedToast(
+        isFa
+          ? 'متن پیام، کد و لینک هدیه کپی شد. حالا می‌توانید برای دوستتان بفرستید.'
+          : 'Gift message, code & link copied!'
+      );
     } catch (err: any) {
       const errMsg = String(err?.message || err || '').toLowerCase();
       if (errMsg.includes('cancel') || errMsg.includes('abort') || errMsg.includes('dismiss')) {
         return;
       }
-      await copyFallback();
+      await copyTextSafely(giftText);
+      showGiftCopiedToast(
+        isFa
+          ? 'متن پیام، کد و لینک هدیه کپی شد. حالا می‌توانید برای دوستتان بفرستید.'
+          : 'Gift message, code & link copied!'
+      );
     }
   };
 
@@ -583,6 +644,14 @@ https://myket.ir/app/com.yaad.reminder`;
                         ? isFa
                           ? 'نسخه یاد (در حال بررسی...)'
                           : 'YAAD Status (Checking...)'
+                        : proEntitlement.isGiftRecipient && proEntitlement.hasPaidPro
+                        ? isFa
+                          ? 'نسخه Pro هدیه‌شده (فعال)'
+                          : 'Gifted YAAD Pro (Active)'
+                        : proEntitlement.isPioneer && proEntitlement.hasPaidPro
+                        ? isFa
+                          ? `پیشتاز یاد (#${toPersianDigits(proEntitlement.launchOffer?.userNumber || 1)}) • فعال`
+                          : `YAAD Pioneer (#${proEntitlement.launchOffer?.userNumber || 1}) • Active`
                         : proEntitlement.hasPaidPro
                         ? isFa
                           ? 'نسخه حرفه‌ای یاد (فعال)'
@@ -595,7 +664,7 @@ https://myket.ir/app/com.yaad.reminder`;
                         ? 'نسخه رایگان یاد'
                         : 'YAAD Free Tier'}
                     </span>
-                    <span className="text-[11px] text-stone-400 block truncate">
+                    <span className="text-[11px] text-stone-400 block leading-relaxed">
                       {!proEntitlement.entitlementReady
                         ? isFa
                           ? 'در حال بررسی وضعیت اشتراک...'
@@ -603,18 +672,30 @@ https://myket.ir/app/com.yaad.reminder`;
                         : proEntitlement.hasPaidPro
                         ? proEntitlement.reason === 'paid_lifetime'
                           ? isFa
-                            ? 'اشتراک دائمی بدون محدودیت زمانی'
+                            ? proEntitlement.isPioneer || proEntitlement.isGiftRecipient
+                              ? 'پرو مادام‌العمر + آپدیت‌های بعدی رایگان'
+                              : 'اشتراک دائمی بدون محدودیت زمانی'
+                            : proEntitlement.isPioneer || proEntitlement.isGiftRecipient
+                            ? 'Lifetime Pro + free future updates'
                             : 'Lifetime access unlocked'
                           : isFa
-                          ? `${toPersianDigits(proEntitlement.paidRemainingDays ?? 0)} روز از اشتراک ۱ ساله باقی مانده`
-                          : `${proEntitlement.paidRemainingDays ?? 0} days left in 1-Year plan`
+                          ? `${toPersianDigits(proEntitlement.paidRemainingDays ?? 0)} روز از اشتراک ۱ ساله باقی مانده${
+                              proEntitlement.isPioneer || proEntitlement.isGiftRecipient
+                                ? ' + آپدیت‌های بعدی رایگان'
+                                : ''
+                            }`
+                          : `${proEntitlement.paidRemainingDays ?? 0} days left in 1-Year plan${
+                              proEntitlement.isPioneer || proEntitlement.isGiftRecipient
+                                ? ' + free future updates'
+                                : ''
+                            }`
                         : proEntitlement.trial.isTrialActive
                         ? isFa
-                          ? 'همه امکانات پیشرفته برای شما باز است'
-                          : 'All Pro features are currently unlocked'
+                          ? 'مناسبت، مکان/حصار مکانی و ایده تا روز ۴۰ باز است • یادآور همیشه رایگان'
+                          : 'Occasions, locations/geofence & ideas free for 40d • Reminders always free'
                         : isFa
-                        ? 'یادآور، زنگ تمام‌صفحه و بک‌آپ JSON رایگان • ارتقا به Pro'
-                        : 'Reminders, full-screen alarms & JSON backup free • Upgrade to Pro'}
+                        ? 'یادآور و اعلان تمام‌صفحه رایگان • ارتقا به یک‌ساله (۹۹ هزار) یا مادام‌العمر (۲۹۹ هزار)'
+                        : 'Reminders & full-screen alarms free • Upgrade: 1Y (99k) or Lifetime (299k)'}
                     </span>
                   </div>
                 </div>
@@ -628,8 +709,8 @@ https://myket.ir/app/com.yaad.reminder`;
                       ? 'مشاهده وضعیت'
                       : 'View Status'
                     : isFa
-                    ? 'ارتقا به Pro'
-                    : 'Upgrade'}
+                    ? 'ارتقا / کد هدیه'
+                    : 'Upgrade / Gift'}
                 </button>
               </div>
 
@@ -641,29 +722,171 @@ https://myket.ir/app/com.yaad.reminder`;
                 </div>
               )}
 
-              {/* دکمه هدیه نسخه Pro به یک دوست — فقط برای کاربران دارای اشتراک تاییدشده Pro */}
-              {proEntitlement.hasPaidPro && verifiedGiftSku && (
-                <div className="pt-2 border-t border-amber-500/20 space-y-2">
-                  <button
-                    type="button"
-                    onClick={handleShareProGift}
-                    className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500/20 via-amber-500/20 to-indigo-500/20 hover:from-emerald-500/30 hover:via-amber-500/30 hover:to-indigo-500/30 border border-amber-400/45 text-amber-200 font-black text-xs sm:text-sm flex items-center justify-center gap-2 shadow-sm transition-all active:scale-95 cursor-pointer"
-                  >
-                    <span className="text-base leading-none" aria-hidden="true">🎁</span>
-                    <Gift className="w-4 h-4 text-amber-300 shrink-0" />
-                    <span>هدیه نسخه Pro به یک دوست</span>
-                  </button>
-
-                  {giftToastMessage && (
-                    <div
-                      role="status"
-                      className="px-3 py-2 rounded-xl bg-emerald-500/15 border border-emerald-500/40 text-emerald-200 text-xs font-bold text-center animate-in fade-in"
-                    >
-                      {giftToastMessage}
+              {/* وضعیت هدیه اکانت برای هدیه‌گیرنده (غیرقابل انتقال مجدد) */}
+              {proEntitlement.hasPaidPro && proEntitlement.isGiftRecipient && (
+                <div className="pt-2.5 border-t border-amber-500/20">
+                  <div className="p-2.5 rounded-xl bg-stone-950/75 border border-emerald-500/35 text-[11px] text-emerald-200 leading-relaxed flex items-start gap-2">
+                    <Gift className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                    <div>
+                      <p className="font-black text-emerald-300">
+                        {isFa ? 'وضعیت هدیه اکانت: دریافت‌شده از یک پیشتاز' : 'Gift Status: Received from a Pioneer'}
+                      </p>
+                      <p className="text-stone-300 mt-0.5">
+                        {isFa
+                          ? 'این اشتراک از طریق کد هدیه دوستتان فعال شده است، آپدیت‌های بعدی برای شما رایگان است و امکان انتقال مجدد به فرد دیگری وجود ندارد.'
+                          : 'Activated via a pioneer friend gift. Future app updates are free, and this gift cannot be transferred again.'}
+                      </p>
                     </div>
-                  )}
+                  </div>
                 </div>
               )}
+
+              {/* بخش هدیه اکانت یک‌بارمصرف — ویژه ۷۳۰ نفر پیشتاز (۳۶۵ اول و ۳۶۵ دوم) */}
+              {proEntitlement.hasPaidPro && proEntitlement.isPioneer && !proEntitlement.isGiftRecipient && (() => {
+                const issuedCode = proEntitlement.launchOffer?.giftIssuedCode || null;
+                const issuedHash = proEntitlement.launchOffer?.giftIssuedHash || null;
+                const isRedeemed = Boolean(proEntitlement.launchOffer?.giftRedeemedByOther);
+                const isBatch1 = proEntitlement.launchOffer?.batch === 1;
+
+                return (
+                  <div className="pt-2.5 border-t border-amber-500/20 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <div className="flex items-center gap-1.5 text-xs font-black text-amber-300">
+                        <Gift className="w-4 h-4 text-amber-300 shrink-0" />
+                        <span>
+                          {isFa ? 'سهمیه هدیه اکانت به یک دوست (سهمیه پیشتاز)' : 'Pioneer Friend Gift Quota'}
+                        </span>
+                      </div>
+                      <span
+                        className={`px-2 py-0.5 rounded-md text-[10px] font-black border ${
+                          isRedeemed
+                            ? 'bg-emerald-500/20 border-emerald-400/40 text-emerald-300'
+                            : issuedCode || issuedHash
+                            ? 'bg-amber-500/20 border-amber-400/40 text-amber-200'
+                            : 'bg-indigo-500/20 border-indigo-400/40 text-indigo-200'
+                        }`}
+                      >
+                        {isRedeemed
+                          ? isFa
+                            ? 'فعال‌شده توسط دوست ✓'
+                            : 'Redeemed by Friend ✓'
+                          : issuedCode || issuedHash
+                          ? isFa
+                            ? 'ساخته‌شده • آماده ارسال'
+                            : 'Issued • Ready to Share'
+                          : isFa
+                          ? '۱ سهمیه هدیه باقی‌مانده'
+                          : '1 Gift Available'}
+                      </span>
+                    </div>
+
+                    <p className="text-[11px] text-stone-300 leading-relaxed">
+                      {isFa
+                        ? `به عنوان نفر #${toPersianDigits(
+                            proEntitlement.launchOffer?.userNumber || 1
+                          )} از ${
+                            isBatch1 ? '۳۶۵ نفر اول' : '۳۶۵ نفر دوم'
+                          }، می‌توانید دقیقاً به یک دوست اکانت مشابه (${
+                            isBatch1 ? 'پرو مادام‌العمر رایگان' : 'پرو یک‌ساله رایگان'
+                          } + آپدیت‌های بعدی رایگان) هدیه دهید. کد/لینک هدیه یک‌بارمصرف است و گیرنده امکان انتقال مجدد آن را ندارد.`
+                        : `As pioneer #${
+                            proEntitlement.launchOffer?.userNumber || 1
+                          }, you can gift 1 similar account (${
+                            isBatch1 ? 'Free Lifetime Pro' : 'Free 1-Year Pro'
+                          } + free updates) to one friend. One-time use; cannot be re-gifted.`}
+                    </p>
+
+                    {!issuedCode && !issuedHash ? (
+                      <button
+                        type="button"
+                        disabled={isIssuingGift}
+                        onClick={handleIssuePioneerGift}
+                        className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500/25 via-amber-500/25 to-indigo-500/25 hover:from-emerald-500/35 hover:via-amber-500/35 hover:to-indigo-500/35 border border-amber-400/50 text-amber-200 font-black text-xs sm:text-sm flex items-center justify-center gap-2 shadow-sm transition-all active:scale-95 cursor-pointer disabled:opacity-60"
+                      >
+                        <Gift className="w-4 h-4 text-amber-300 shrink-0" />
+                        <span>
+                          {isIssuingGift
+                            ? isFa
+                              ? 'در حال تولید کد هدیه یک‌بارمصرف...'
+                              : 'Generating one-time gift...'
+                            : isFa
+                            ? 'تولید کد و لینک هدیه یک‌بارمصرف (۱ عدد)'
+                            : 'Generate 1-Time Gift Code & Link'}
+                        </span>
+                      </button>
+                    ) : issuedCode ? (
+                      <div className="p-2.5 rounded-xl bg-stone-950/90 border border-stone-800 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-bold text-stone-400">
+                            {isFa ? 'کد هدیه یک‌بارمصرف دوست شما:' : 'Friend One-Time Gift Code:'}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await copyTextSafely(issuedCode);
+                              showGiftCopiedToast(
+                                isFa ? 'کد هدیه کپی شد.' : 'Gift code copied.'
+                              );
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-stone-800 hover:bg-stone-700 text-stone-200 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                          >
+                            <Copy className="w-3 h-3" />
+                            <span>{isFa ? 'کپی کد' : 'Copy Code'}</span>
+                          </button>
+                        </div>
+                        <div
+                          dir="ltr"
+                          className="px-3 py-2 rounded-lg bg-stone-900 border border-stone-800 text-center font-mono text-xs sm:text-sm font-black tracking-wider text-amber-300 select-all"
+                        >
+                          {issuedCode}
+                        </div>
+                        {!isRedeemed && (
+                          <button
+                            type="button"
+                            onClick={() => handleShareProGift(issuedCode)}
+                            className="w-full min-h-[40px] px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-black text-xs flex items-center justify-center gap-2 transition-all active:scale-95 cursor-pointer"
+                          >
+                            <Gift className="w-4 h-4 shrink-0" />
+                            <span>
+                              {isFa
+                                ? 'ارسال پیام، کد و لینک هدیه به دوست'
+                                : 'Share Gift Code & Link'}
+                            </span>
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="p-2.5 rounded-xl bg-stone-950/80 border border-stone-800 text-[11px] text-stone-300 leading-relaxed">
+                        {isRedeemed
+                          ? isFa
+                            ? 'هدیه ۱ اکانت شما قبلاً ساخته و توسط دوستتان فعال شده است.'
+                            : 'Your single friend gift has already been issued and redeemed.'
+                          : isFa
+                          ? 'کد هدیه یک‌بارمصرف این حساب قبلاً صادر شده است (در صورت نیاز از فایل بک‌آپ JSON قابل مشاهده است).'
+                          : 'Your single gift code was previously issued (stored in your JSON backup).'}
+                      </div>
+                    )}
+
+                    {giftErrorMessage && (
+                      <div
+                        role="alert"
+                        className="px-3 py-2 rounded-xl bg-rose-500/15 border border-rose-500/40 text-rose-200 text-xs font-bold text-center"
+                      >
+                        {giftErrorMessage}
+                      </div>
+                    )}
+
+                    {giftToastMessage && (
+                      <div
+                        role="status"
+                        className="px-3 py-2 rounded-xl bg-emerald-500/15 border border-emerald-500/40 text-emerald-200 text-xs font-bold text-center animate-in fade-in"
+                      >
+                        {giftToastMessage}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
             </div>
           )}
 

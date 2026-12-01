@@ -30,6 +30,7 @@ import {
   ProFeatureId,
   purchaseProSku,
   recoverLaunchOfferGiftByCode,
+  redeemFriendGiftCode,
   restoreProPurchases,
 } from '../utils/proEntitlement';
 import { toPersianDigits } from '../utils/jalali';
@@ -40,6 +41,8 @@ interface ProPaywallModalProps {
   language: 'fa' | 'en';
   entitlement: ProEntitlementState;
   blockedFeature?: ProFeatureId | null;
+  initialGiftCode?: string | null;
+  onConsumeInitialGiftCode?: () => void;
   onEntitlementUpdated: (next: ProEntitlementState) => void;
 }
 
@@ -49,6 +52,8 @@ export const ProPaywallModal: React.FC<ProPaywallModalProps> = ({
   language,
   entitlement,
   blockedFeature = null,
+  initialGiftCode = null,
+  onConsumeInitialGiftCode,
   onEntitlementUpdated,
 }) => {
   const isFa = language === 'fa';
@@ -57,7 +62,9 @@ export const ProPaywallModal: React.FC<ProPaywallModalProps> = ({
   const [isClaimingGift, setIsClaimingGift] = useState(false);
   const [isRestoring, setIsRestoring] = useState(false);
   const [isRecoveringGift, setIsRecoveringGift] = useState(false);
+  const [isRedeemingFriendGift, setIsRedeemingFriendGift] = useState(false);
   const [recoveryInput, setRecoveryInput] = useState('');
+  const [friendGiftInput, setFriendGiftInput] = useState('');
   const [copiedCode, setCopiedCode] = useState(false);
   const [feedback, setFeedback] = useState<{
     type: 'success' | 'error' | 'info';
@@ -71,8 +78,14 @@ export const ProPaywallModal: React.FC<ProPaywallModalProps> = ({
       setIsClaimingGift(false);
       setIsRestoring(false);
       setIsRecoveringGift(false);
+      setIsRedeemingFriendGift(false);
       setCopiedCode(false);
       return;
+    }
+
+    if (initialGiftCode && initialGiftCode.trim()) {
+      setFriendGiftInput(initialGiftCode.trim());
+      onConsumeInitialGiftCode?.();
     }
 
     if (entitlement.billingConfigured) {
@@ -91,11 +104,13 @@ export const ProPaywallModal: React.FC<ProPaywallModalProps> = ({
         mounted = false;
       };
     }
-  }, [isOpen, entitlement.billingConfigured]);
+  }, [isOpen, entitlement.billingConfigured, initialGiftCode, onConsumeInitialGiftCode]);
 
   const storeName = getStoreDisplayName(entitlement.store, isFa);
   const launchBatch = entitlement.launchOffer?.batch ?? null;
   const launchUserNumber = entitlement.launchOffer?.userNumber ?? null;
+  const isGiftRecipient = entitlement.isGiftRecipient;
+  const isPioneer = entitlement.isPioneer;
   const hasEligibleLaunchGift =
     (launchBatch === 1 || launchBatch === 2) && Boolean(launchUserNumber);
   const activeRecoveryCode = entitlement.launchOffer?.recoveryCode || null;
@@ -111,7 +126,7 @@ export const ProPaywallModal: React.FC<ProPaywallModalProps> = ({
   };
 
   const handleClaimLaunchGift = async () => {
-    if (isClaimingGift || busySku || isRestoring || isRecoveringGift) return;
+    if (isClaimingGift || busySku || isRestoring || isRecoveringGift || isRedeemingFriendGift) return;
     setIsClaimingGift(true);
     setFeedback(null);
     try {
@@ -123,18 +138,18 @@ export const ProPaywallModal: React.FC<ProPaywallModalProps> = ({
           text:
             launchBatch === 1
               ? isFa
-                ? `تبریک! هدیه ۱۰۰٪ رایگان دسته اول (نفر #${toPersianDigits(launchUserNumber || 1)} — اشتراک دائمی Pro) برای شما فعال شد. کد بازیابی اختصاصی خود را حتماً کپی و نگهداری کنید.`
-                : `Congratulations! Batch 1 100% Free Lifetime Pro (#${launchUserNumber || 1}) is now active. Please save your recovery code.`
+                ? `تبریک! سهمیه پیشتاز دسته اول (نفر #${toPersianDigits(launchUserNumber || 1)} از ۳۶۵ نفر اول) برای شما فعال شد: پرو مادام‌العمر رایگان + آپدیت‌های بعدی رایگان + امکان ۱ هدیه اکانت مشابه به یک دوست از بخش تنظیمات.`
+                : `Congratulations! Pioneer Batch 1 (#${launchUserNumber || 1} of 365) is active: Free Lifetime Pro + free future updates + 1 similar gift invite for a friend in Settings.`
               : isFa
-              ? `تبریک! هدیه ۱۰۰٪ رایگان دسته دوم (نفر #${toPersianDigits(launchUserNumber || 366)} — اشتراک ۱ ساله Pro) برای شما فعال شد. کد بازیابی اختصاصی خود را حتماً کپی و نگهداری کنید.`
-              : `Congratulations! Batch 2 100% Free 1-Year Pro (#${launchUserNumber || 366}) is now active. Please save your recovery code.`,
+              ? `تبریک! سهمیه پیشتاز دسته دوم (نفر #${toPersianDigits(launchUserNumber || 366)} از ۳۶۵ نفر دوم) برای شما فعال شد: پرو یک‌ساله رایگان + آپدیت‌های بعدی رایگان + امکان ۱ هدیه اکانت مشابه به یک دوست از بخش تنظیمات.`
+              : `Congratulations! Pioneer Batch 2 (#${launchUserNumber || 366}) is active: Free 1-Year Pro + free future updates + 1 similar gift invite for a friend in Settings.`,
         });
       } else {
         setFeedback({
           type: 'error',
           text:
             res.errorMessage ||
-            (isFa ? 'فعال‌سازی هدیه لانچ انجام نشد.' : 'Could not activate launch gift.'),
+            (isFa ? 'فعال‌سازی سهمیه پیشتاز انجام نشد.' : 'Could not activate pioneer gift.'),
         });
       }
     } finally {
@@ -142,8 +157,55 @@ export const ProPaywallModal: React.FC<ProPaywallModalProps> = ({
     }
   };
 
+  const handleRedeemFriendGift = async () => {
+    if (
+      !friendGiftInput.trim() ||
+      isRedeemingFriendGift ||
+      isRecoveringGift ||
+      isClaimingGift ||
+      busySku ||
+      isRestoring
+    ) {
+      return;
+    }
+    setIsRedeemingFriendGift(true);
+    setFeedback(null);
+    try {
+      const res = await redeemFriendGiftCode(friendGiftInput, language);
+      onEntitlementUpdated(res.state);
+      if (res.redeemed) {
+        setFriendGiftInput('');
+        const planTextFa =
+          res.planId === 'lifetime' ? 'پرو مادام‌العمر رایگان' : 'پرو یک‌ساله رایگان';
+        const planTextEn = res.planId === 'lifetime' ? 'Free Lifetime Pro' : 'Free 1-Year Pro';
+        setFeedback({
+          type: 'success',
+          text: isFa
+            ? `هدیه دوستتان با موفقیت فعال شد (${planTextFa} + آپدیت‌های بعدی رایگان)! توجه: این هدیه یک‌بارمصرف بوده و قابل انتقال مجدد به فرد دیگری نیست.`
+            : `Friend gift activated (${planTextEn} + free future updates)! Note: This gift is one-time use and cannot be transferred again.`,
+        });
+      } else {
+        setFeedback({
+          type: 'error',
+          text:
+            res.errorMessage ||
+            (isFa ? 'فعال‌سازی کد هدیه انجام نشد.' : 'Could not redeem gift code.'),
+        });
+      }
+    } finally {
+      setIsRedeemingFriendGift(false);
+    }
+  };
+
   const handleRecoverWithCode = async () => {
-    if (!recoveryInput.trim() || isRecoveringGift || isClaimingGift || busySku || isRestoring) {
+    if (
+      !recoveryInput.trim() ||
+      isRecoveringGift ||
+      isClaimingGift ||
+      busySku ||
+      isRestoring ||
+      isRedeemingFriendGift
+    ) {
       return;
     }
     setIsRecoveringGift(true);
@@ -285,13 +347,13 @@ export const ProPaywallModal: React.FC<ProPaywallModalProps> = ({
 
   const freeFeatures = isFa
     ? [
-        'ساخت و مدیریت یادآورهای نامحدود',
-        'زنگ و هشدار تمام‌صفحه (همیشه رایگان)',
+        'ثبت و مدیریت یادآورهای نامحدود (همیشه رایگان)',
+        'زنگ و اعلان تمام‌صفحه (همیشه رایگان)',
         'خروجی و بازیابی فایل پشتیبان (JSON) — همیشه رایگان',
         'مشاهده و بازیابی همه اطلاعات قبلی و سطل بازیافت',
       ]
     : [
-        'Unlimited time-based reminders',
+        'Unlimited reminders (always free)',
         'Full-screen alarm alerts (always free)',
         'JSON backup export & import (always free)',
         'View & restore all saved data and recycle bin',
@@ -299,16 +361,16 @@ export const ProPaywallModal: React.FC<ProPaywallModalProps> = ({
 
   const proFeatures = isFa
     ? [
-        'ساخت و ویرایش نامحدود مناسبت‌ها و مکان‌های GPS',
-        'حصار مکانی (جئوفنس) و رادار ورود/خروج',
-        'ایده‌ها با دست‌خط/نقاشی و پیوست عکس (یادآور، مکان، ایده)',
-        'تم‌های اختصاصی و ظاهرهای پیشرفته',
+        'ثبت و ویرایش مناسبت‌ها (رایگان در ۴۰ روز اول)',
+        'ثبت و ویرایش مکان‌های GPS، حصار مکانی و رادار هوشمند',
+        'ثبت و ویرایش ایده، نقاشی/دست‌خط و پیوست عکس',
+        'تم‌های اختصاصی و ظاهرهای پیشرفته + آپدیت‌های بعدی رایگان برای پیشتازان',
       ]
     : [
-        'Create & edit unlimited occasions & GPS places',
-        'Smart Geofence enter/exit alerts & radar',
-        'Sketch/handwriting ideas & photo attachments',
-        'All premium themes & visual styles',
+        'Create & edit occasions (free for 40 days)',
+        'GPS places, Smart Geofence alerts & radar',
+        'Create & edit ideas, sketches & photo attachments',
+        'Premium themes + free future updates for pioneers & gift recipients',
       ];
 
   return (
@@ -380,22 +442,40 @@ export const ProPaywallModal: React.FC<ProPaywallModalProps> = ({
               {blockedFeature && !entitlement.hasProAccess && (
                 <div className="p-3 rounded-2xl bg-amber-500/12 border border-amber-500/35 flex items-start gap-2.5">
                   <Lock className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
-                  <div className="text-xs text-amber-100 leading-relaxed space-y-0.5">
+                  <div className="text-xs text-amber-100 leading-relaxed space-y-1">
                     <p className="font-bold">
                       {isFa
-                        ? `«${getProFeatureLabel(blockedFeature, true)}» نیاز به نسخه Pro دارد.`
-                        : `"${getProFeatureLabel(blockedFeature, false)}" requires YAAD Pro.`}
+                        ? `«${getProFeatureLabel(blockedFeature, true)}» پس از پایان دوره ۴۰ روزه نیاز به نسخه Pro دارد.`
+                        : `"${getProFeatureLabel(blockedFeature, false)}" requires YAAD Pro after the 40-day free trial.`}
                     </p>
-                    <p className="text-[11px] text-amber-200/80">
+                    <p className="text-[11px] text-amber-200/85">
                       {isFa
-                        ? 'همه اطلاعات، مناسبت‌ها، مکان‌ها و ایده‌های قبلی شما دست‌نخورده و قابل مشاهده باقی مانده‌اند.'
-                        : 'All your previously saved items remain safe and viewable.'}
+                        ? 'بخش یادآور و اعلان تمام‌صفحه همیشه رایگان می‌مانند و همه مناسبت‌ها، مکان‌ها و ایده‌های قبلی شما قابل مشاهده و خروجی هستند. با نسخه یک‌ساله (۹۹ هزار تومان) یا مادام‌العمر (۲۹۹ هزار تومان) دوباره فعال کنید.'
+                        : 'Reminders & full-screen alarms remain free forever, and all saved data stays viewable. Upgrade via 1-Year (99,000 Toman) or Lifetime (299,000 Toman).'}
                     </p>
                   </div>
                 </div>
               )}
 
-              {/* 365-User Batch Launch Offer Banner */}
+              {!blockedFeature && !entitlement.hasPaidPro && entitlement.trial.isExpired && (
+                <div className="p-3 rounded-2xl bg-amber-500/12 border border-amber-500/35 flex items-start gap-2.5">
+                  <Lock className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
+                  <div className="text-xs text-amber-100 leading-relaxed space-y-1">
+                    <p className="font-bold">
+                      {isFa
+                        ? 'دوره ۴۰ روزه هدیه به پایان رسیده است'
+                        : 'Your 40-day free trial has ended'}
+                    </p>
+                    <p className="text-[11px] text-amber-200/85">
+                      {isFa
+                        ? 'ثبت مناسبت، ثبت مکان و حصار مکانی و ثبت ایده محدود شده‌اند؛ اما یادآور و اعلان تمام‌صفحه برای همیشه رایگان هستند. می‌توانید با پلن یک‌ساله (۹۹ هزار تومان) یا مادام‌العمر (۲۹۹ هزار تومان) ادامه دهید.'
+                        : 'Creating occasions, locations/geofences, and ideas is now Pro-only, while reminders & full-screen alarms stay free forever. Choose 1-Year (99k) or Lifetime (299k) below.'}
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {/* Pioneer 365-User Batch OR Gift-Recipient Banner */}
               {hasEligibleLaunchGift && launchUserNumber && (
                 <div className="p-3.5 rounded-2xl bg-gradient-to-br from-emerald-950/75 via-stone-900 to-amber-950/65 border border-emerald-400/50 shadow-md space-y-2.5">
                   <div className="flex items-start justify-between gap-2">
@@ -405,57 +485,69 @@ export const ProPaywallModal: React.FC<ProPaywallModalProps> = ({
                       </div>
                       <div>
                         <p className="text-xs sm:text-sm font-black text-emerald-300">
-                          {launchBatch === 1
+                          {isGiftRecipient
                             ? isFa
-                              ? `جشنواره لانچ (دسته اول ۳۶۵ نفری • نفر #${toPersianDigits(launchUserNumber)})`
-                              : `Launch Offer Batch 1 (User #${launchUserNumber} of ${LAUNCH_BATCH_1_MAX})`
+                              ? `اکانت هدیه دوست (طرح ${launchBatch === 1 ? 'مادام‌العمر' : 'یک‌ساله'} رایگان)`
+                              : `Friend Gift Pro (${launchBatch === 1 ? 'Lifetime' : '1-Year'} Free)`
+                            : launchBatch === 1
+                            ? isFa
+                              ? `سهمیه پیشتاز • دسته اول ۳۶۵ نفری (نفر #${toPersianDigits(launchUserNumber)})`
+                              : `Pioneer Batch 1 (User #${launchUserNumber} of ${LAUNCH_BATCH_1_MAX})`
                             : isFa
-                            ? `جشنواره لانچ (دسته دوم ۳۶۵ نفری • نفر #${toPersianDigits(launchUserNumber)})`
-                            : `Launch Offer Batch 2 (User #${launchUserNumber} of ${LAUNCH_BATCH_2_MAX})`}
+                            ? `سهمیه پیشتاز • دسته دوم ۳۶۵ نفری (نفر #${toPersianDigits(launchUserNumber)})`
+                            : `Pioneer Batch 2 (User #${launchUserNumber} of ${LAUNCH_BATCH_2_MAX})`}
                         </p>
                         <p className="text-[11px] text-stone-200 leading-relaxed mt-0.5">
-                          {launchBatch === 1
+                          {isGiftRecipient
                             ? isFa
-                              ? 'شما جزو ۳۶۵ نصب اول یاد هستید! اشتراک دائمی Pro با ۱۰۰٪ تخفیف (کاملاً رایگان) به شما تعلق گرفته است.'
-                              : 'You are among the first 365 users! Claim Lifetime Pro with a 100% discount (Free).'
+                              ? `نسخه پرو ${launchBatch === 1 ? 'مادام‌العمر' : 'یک‌ساله'} با کد هدیه پیشتاز برای شما فعال است + آپدیت‌های بعدی رایگان. (امکان انتقال مجدد هدیه وجود ندارد.)`
+                              : `Free ${launchBatch === 1 ? 'Lifetime' : '1-Year'} Pro activated via a pioneer gift + free future updates. (Cannot be re-gifted.)`
+                            : launchBatch === 1
+                            ? isFa
+                              ? 'شما جزو ۳۶۵ نفر اول پیشتاز هستید: پرو مادام‌العمر رایگان + آپدیت‌های بعدی رایگان + امکان ۱ هدیه اکانت مشابه برای یک دوست از بخش تنظیمات.'
+                              : 'You are in the first 365 pioneers: Free Lifetime Pro + free future updates + 1 similar gift invite for a friend in Settings.'
                             : isFa
-                            ? 'شما در دسته دوم ۳۶۵ نفری یاد (نفر ۳۶۶ تا ۷۳۰) هستید! اشتراک ۱ ساله Pro با ۱۰۰٪ تخفیف به شما تعلق گرفته است.'
-                            : 'You are in the second 365-user batch (366–730)! Claim 1-Year Pro with a 100% discount.'}
+                            ? 'شما جزو ۳۶۵ نفر دوم پیشتاز (نفر ۳۶۶ تا ۷۳۰) هستید: پرو یک‌ساله رایگان + آپدیت‌های بعدی رایگان + امکان ۱ هدیه اکانت مشابه برای یک دوست از بخش تنظیمات.'
+                            : 'You are in the second 365 pioneers (366–730): Free 1-Year Pro + free future updates + 1 similar gift invite for a friend in Settings.'}
                         </p>
                       </div>
                     </div>
                   </div>
-                  {!entitlement.hasPaidPro && (
+                  {!entitlement.hasPaidPro && !isGiftRecipient && (
                     <button
                       type="button"
                       disabled={
-                        isClaimingGift || Boolean(busySku) || isRestoring || isRecoveringGift
+                        isClaimingGift ||
+                        Boolean(busySku) ||
+                        isRestoring ||
+                        isRecoveringGift ||
+                        isRedeemingFriendGift
                       }
                       onClick={handleClaimLaunchGift}
                       className="w-full min-h-[42px] px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-black text-xs shadow-md active:scale-95 transition-all cursor-pointer disabled:opacity-60"
                     >
                       {isClaimingGift
                         ? isFa
-                          ? 'در حال فعال‌سازی هدیه...'
-                          : 'Activating gift...'
+                          ? 'در حال فعال‌سازی سهمیه پیشتاز...'
+                          : 'Activating pioneer gift...'
                         : launchBatch === 1
                         ? isFa
-                          ? 'دریافت رایگان اشتراک دائمی (هدیه دسته اول)'
-                          : 'Claim Free Lifetime Pro (Batch 1 Gift)'
+                          ? 'فعالسازی رایگان پرو مادام‌العمر (دسته اول پیشتاز)'
+                          : 'Claim Free Lifetime Pro (Pioneer Batch 1)'
                         : isFa
-                        ? 'دریافت رایگان اشتراک ۱ ساله (هدیه دسته دوم)'
-                        : 'Claim Free 1-Year Pro (Batch 2 Gift)'}
+                        ? 'فعالسازی رایگان پرو یک‌ساله (دسته دوم پیشتاز)'
+                        : 'Claim Free 1-Year Pro (Pioneer Batch 2)'}
                     </button>
                   )}
 
-                  {/* Recovery Code Display Card (Part 1b & 1d) */}
+                  {/* Recovery Code Display Card */}
                   {activeRecoveryCode && (
                     <div className="p-3 rounded-xl bg-stone-950/90 border border-amber-400/45 space-y-2">
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-[11px] font-black text-amber-300 flex items-center gap-1.5">
                           <KeyRound className="w-3.5 h-3.5 shrink-0" />
                           <span>
-                            {isFa ? 'کد بازیابی یک‌بارمصرف هدیه لانچ:' : 'One-Time Launch Gift Recovery Code:'}
+                            {isFa ? 'کد بازیابی شخصی (مخصوص تعویض گوشی خودتان):' : 'Personal Recovery Code (For Reinstall/New Phone):'}
                           </span>
                         </span>
                         <button
@@ -483,8 +575,10 @@ export const ProPaywallModal: React.FC<ProPaywallModalProps> = ({
                       </div>
                       <p className="text-[11px] text-amber-200/95 leading-relaxed font-bold">
                         {isFa
-                          ? 'این کد را نگه دارید؛ در صورت حذف برنامه یا تعویض گوشی فقط با آن می‌توانید هدیه را بازیابی کنید. (این کد در فایل خروجی بک‌آپ JSON نیز ذخیره می‌شود.)'
-                          : 'Keep this code safe; if you uninstall the app or switch phones, you can only restore your launch gift with it. (Also saved inside exported JSON backups.)'}
+                          ? isPioneer
+                            ? 'این کد برای بازیابی اشتراک خودتان هنگام تعویض گوشی است (در فایل بک‌آپ JSON نیز ذخیره می‌شود). برای هدیه دادن به دوست، از بخش «هدیه اکانت» در تنظیمات کد جداگانه بسازید.'
+                            : 'این کد فقط برای بازیابی اشتراک خودتان هنگام حذف برنامه یا تعویض گوشی است (در بک‌آپ JSON نیز ذخیره می‌شود).'
+                          : 'Keep this code to restore your own Pro account if you reinstall or change phones (also stored in JSON backups).'}
                       </p>
                     </div>
                   )}
@@ -676,19 +770,67 @@ export const ProPaywallModal: React.FC<ProPaywallModalProps> = ({
                 </div>
               )}
 
-              {/* Recover Launch Gift with One-Time Code (Part 1c) */}
+              {/* Redeem One-Time Friend Gift Code / Link */}
+              {!isPioneer && !isGiftRecipient && entitlement.reason !== 'paid_lifetime' && (
+                <div className="p-3.5 rounded-2xl bg-gradient-to-br from-emerald-950/45 to-stone-950/90 border border-emerald-500/35 space-y-2.5">
+                  <div className="flex items-center gap-2 text-xs font-black text-emerald-300">
+                    <Gift className="w-4 h-4 text-emerald-400 shrink-0" />
+                    <span>
+                      {isFa ? 'فعال‌سازی هدیه اکانت از طرف دوست' : 'Redeem a Friend Gift Code or Link'}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-stone-300 leading-relaxed">
+                    {isFa
+                      ? 'اگر یکی از دوستان پیشتاز شما کد یا لینک هدیه یک‌بارمصرف (YAAD-GIFT-XXXX-XXXX-XXXX یا yaad://gift?...) برایتان فرستاده، اینجا وارد کنید تا نسخه Pro رایگان و آپدیت‌های بعدی برایتان فعال شود:'
+                      : 'If a pioneer friend sent you a one-time gift code or link (YAAD-GIFT-XXXX-XXXX-XXXX), paste it below to unlock free Pro + future updates:'}
+                  </p>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <input
+                      type="text"
+                      dir="ltr"
+                      value={friendGiftInput}
+                      onChange={(e) => setFriendGiftInput(e.target.value)}
+                      placeholder="YAAD-GIFT-XXXX-XXXX-XXXX"
+                      className="flex-1 min-h-[40px] px-3 py-1.5 rounded-xl bg-stone-900 border border-stone-700 text-xs font-mono text-white placeholder:text-stone-500 focus:outline-none focus:border-emerald-400"
+                    />
+                    <button
+                      type="button"
+                      disabled={
+                        !friendGiftInput.trim() ||
+                        isRedeemingFriendGift ||
+                        isRecoveringGift ||
+                        isClaimingGift ||
+                        isRestoring ||
+                        Boolean(busySku)
+                      }
+                      onClick={handleRedeemFriendGift}
+                      className="min-h-[40px] px-4 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-black text-xs transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      {isRedeemingFriendGift
+                        ? isFa
+                          ? 'در حال فعال‌سازی...'
+                          : 'Activating...'
+                        : isFa
+                        ? 'فعال‌سازی کد هدیه'
+                        : 'Activate Gift'}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Recover Personal Launch Gift with One-Time Recovery Code */}
               {!entitlement.launchOffer?.claimedGift && (
                 <div className="p-3.5 rounded-2xl bg-stone-950/80 border border-stone-800 space-y-2.5">
                   <div className="flex items-center gap-2 text-xs font-black text-stone-200">
                     <KeyRound className="w-4 h-4 text-amber-400 shrink-0" />
                     <span>
-                      {isFa ? 'بازیابی هدیه با کد' : 'Recover Launch Gift with Code'}
+                      {isFa ? 'بازیابی سهمیه قبلی خودتان در گوشی جدید' : 'Recover Your Own Previous Gift'}
                     </span>
                   </div>
                   <p className="text-[11px] text-stone-400 leading-relaxed">
                     {isFa
-                      ? 'اگر قبلاً هدیه جشنواره لانچ را دریافت کرده‌اید و برنامه را مجدداً نصب کرده‌اید، کد بازیابی ۱۲ کاراکتری (YAAD-XXXX-XXXX-XXXX) خود را وارد کنید:'
-                      : 'If you previously claimed a Launch Offer gift and reinstalled the app, enter your 12-character recovery code (YAAD-XXXX-XXXX-XXXX):'}
+                      ? 'اگر قبلاً خودتان سهمیه پیشتاز یا هدیه دریافت کرده بودید و برنامه را دوباره نصب کرده‌اید، کد بازیابی شخصی (YAAD-XXXX-XXXX-XXXX) خود را وارد کنید:'
+                      : 'If you previously claimed a pioneer or gifted account and reinstalled the app, enter your personal recovery code (YAAD-XXXX-XXXX-XXXX):'}
                   </p>
                   <div className="flex flex-col sm:flex-row gap-2">
                     <input
@@ -704,6 +846,7 @@ export const ProPaywallModal: React.FC<ProPaywallModalProps> = ({
                       disabled={
                         !recoveryInput.trim() ||
                         isRecoveringGift ||
+                        isRedeemingFriendGift ||
                         isClaimingGift ||
                         isRestoring ||
                         Boolean(busySku)
@@ -716,27 +859,32 @@ export const ProPaywallModal: React.FC<ProPaywallModalProps> = ({
                           ? 'در حال بازیابی...'
                           : 'Recovering...'
                         : isFa
-                        ? 'بازیابی هدیه'
-                        : 'Recover Gift'}
+                        ? 'بازیابی حساب'
+                        : 'Recover Account'}
                     </button>
                   </div>
                 </div>
               )}
 
-              {/* Explicit Launch Offer Terms Disclosure (Part 1f) */}
+              {/* Explicit Access & Pioneer Launch Offer Terms Disclosure */}
               <div className="p-3 rounded-2xl bg-stone-950/60 border border-stone-800/80 text-[11px] text-stone-400 leading-relaxed space-y-1">
                 <p className="font-bold text-stone-300">
-                  {isFa ? 'شرایط هدیه جشنواره لانچ:' : 'Launch Offer Terms:'}
+                  {isFa ? 'قوانین شفاف دسترسی و سهمیه پیشتاز:' : 'Transparent Access & Pioneer Terms:'}
                 </p>
                 <p>
                   {isFa
-                    ? '• ظرفیت کل هدیه لانچ محدود به ۷۳۰ نصب اول (نفر ۱ تا ۳۶۵ اشتراک دائمی رایگان، نفر ۳۶۶ تا ۷۳۰ اشتراک یک‌ساله رایگان) است و بررسی ظرفیت در اولین اجرا نیازمند اتصال اینترنت است.'
-                    : '• Launch Offer is strictly capped at the first 730 installations (1–365 free Lifetime, 366–730 free 1-Year) and requires internet on first launch.'}
+                    ? '• بخش یادآور، اعلان تمام‌صفحه و پشتیبان‌گیری JSON برای همیشه رایگان هستند. ثبت مناسبت، مکان/حصار مکانی و ایده تا ۴۰ روز رایگان بوده و پس از آن با نسخه یک‌ساله (۹۹ هزار تومان) یا مادام‌العمر (۲۹۹ هزار تومان) باز می‌شوند.'
+                    : '• Reminders, full-screen alarms & JSON backup are free forever. Occasions, locations/geofences & ideas are free for 40 days, then unlock via 1-Year (99k) or Lifetime (299k) Pro.'}
                 </p>
                 <p>
                   {isFa
-                    ? '• هدیه به نصب فعلی برنامه متصل است؛ برای حفظ آن در صورت حذف برنامه یا تعویض گوشی، حتماً «کد بازیابی» یا فایل بک‌آپ JSON را نگه دارید.'
-                    : '• The gift is bound to this installation; keep your Recovery Code or exported JSON backup to restore it after uninstall or phone change.'}
+                    ? '• ۳۶۵ نفر اول پیشتاز: پرو مادام‌العمر رایگان + ۱ هدیه اکانت مشابه یک‌بارمصرف. ۳۶۵ نفر دوم (نفر ۳۶۶ تا ۷۳۰): پرو یک‌ساله رایگان + ۱ هدیه اکانت مشابه یک‌بارمصرف.'
+                    : '• First 365 pioneers: Free Lifetime Pro + 1 similar gift invite. Second 365 (366–730): Free 1-Year Pro + 1 similar gift invite.'}
+                </p>
+                <p>
+                  {isFa
+                    ? '• همه آپدیت‌های بعدی برنامه برای دارندگان پیشتاز و هدیه‌گیرنده رایگان است. کد/لینک هدیه یک‌بارمصرف بوده و دریافت‌کننده هدیه امکان انتقال مجدد آن را ندارد.'
+                    : '• Future app updates are free for pioneers & gift recipients. Friend gift codes/links are one-time use and cannot be re-gifted.'}
                 </p>
               </div>
 

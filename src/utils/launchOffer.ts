@@ -54,6 +54,11 @@ export interface LaunchOfferAssignment {
   assignedAt: number;
   claimedGift?: boolean;
   recoveryCode?: string; // Format: YAAD-XXXX-XXXX-XXXX (stored locally & in JSON backup; only SHA-256 hash stored in Firestore)
+  isGiftRecipient?: boolean; // True when activated via a pioneer's one-time gift invite (cannot re-gift)
+  redeemedGiftHash?: string; // SHA-256 hex digest of consumed /gift_invites/{hash}
+  giftIssuedCode?: string; // Format: YAAD-GIFT-XXXX-XXXX-XXXX (only for pioneer who issued 1 friend gift)
+  giftIssuedHash?: string; // SHA-256 hex digest of issued /gift_invites/{hash}
+  giftRedeemedByOther?: boolean; // True once the pioneer's friend has redeemed the gift
 }
 
 export type LaunchOfferStatus = 'assigned' | 'closed' | 'pending_network' | 'unconfigured';
@@ -132,6 +137,67 @@ export function normalizeRecoveryCode(rawInput: string): string | null {
     return null;
   }
   return `YAAD-${normalized.slice(0, 4)}-${normalized.slice(4, 8)}-${normalized.slice(8, 12)}`;
+}
+
+/**
+ * Generates a high-entropy 12-character one-time friend gift code: YAAD-GIFT-XXXX-XXXX-XXXX
+ */
+export function generateLaunchGiftCode(): string {
+  const bytes = new Uint8Array(12);
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < 12; i++) {
+      bytes[i] = Math.floor(Math.random() * 256);
+    }
+  }
+  let chars = '';
+  for (let i = 0; i < 12; i++) {
+    chars += RECOVERY_ALPHABET[bytes[i] % RECOVERY_ALPHABET.length];
+  }
+  return `YAAD-GIFT-${chars.slice(0, 4)}-${chars.slice(4, 8)}-${chars.slice(8, 12)}`;
+}
+
+/**
+ * Extracts and normalizes a friend gift code (or full gift link) to canonical `YAAD-GIFT-XXXX-XXXX-XXXX`.
+ */
+export function normalizeGiftCode(rawInput: string): string | null {
+  if (!rawInput || typeof rawInput !== 'string') return null;
+  let candidate = rawInput.trim();
+  // Extract code if user pasted a full URL/deep-link like yaad://gift?code=... or https://.../?gift=...
+  const linkMatch = candidate.match(/[?&](?:code|gift)=([^&#\s]+)/i);
+  if (linkMatch && linkMatch[1]) {
+    try {
+      candidate = decodeURIComponent(linkMatch[1]);
+    } catch {
+      candidate = linkMatch[1];
+    }
+  }
+
+  const persian = '۰۱۲۳۴۵۶۷۸۹';
+  const arabic = '٠١٢٣٤٥٦٧٨٩';
+  let normalized = candidate.trim().toUpperCase();
+  for (let i = 0; i < 10; i++) {
+    normalized = normalized
+      .replace(new RegExp(persian[i], 'g'), String(i))
+      .replace(new RegExp(arabic[i], 'g'), String(i));
+  }
+  normalized = normalized.replace(/[\s\-_]+/g, '');
+  if (normalized.startsWith('YAADGIFT')) {
+    normalized = normalized.slice(8);
+  } else if (normalized.startsWith('GIFT')) {
+    normalized = normalized.slice(4);
+  } else if (normalized.startsWith('YAAD')) {
+    normalized = normalized.slice(4);
+  }
+  if (!/^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{12}$/.test(normalized)) {
+    return null;
+  }
+  return `YAAD-GIFT-${normalized.slice(0, 4)}-${normalized.slice(4, 8)}-${normalized.slice(8, 12)}`;
+}
+
+export function buildGiftDeepLink(giftCode: string): string {
+  return `yaad://gift?code=${encodeURIComponent(giftCode)}`;
 }
 
 /**
@@ -477,6 +543,8 @@ export async function markLaunchOfferGiftClaimed(): Promise<LaunchOfferAssignmen
             uid: currentUser.uid,
             userNumber: current.userNumber,
             batch: current.batch,
+            ...(current.isGiftRecipient ? { isGiftRecipient: true } : {}),
+            ...(current.giftIssuedHash ? { giftIssuedHash: current.giftIssuedHash } : {}),
             createdAt: serverTimestamp(),
           }),
           FIREBASE_NETWORK_TIMEOUT_MS
@@ -500,11 +568,8 @@ export async function markLaunchOfferGiftClaimed(): Promise<LaunchOfferAssignmen
 
 /**
  * Recovers a previously claimed Launch Offer gift using a one-time recovery code (`YAAD-XXXX-XXXX-XXXX`).
- * - Executes an atomic Firestore transaction that:
- *   1. Reads `/launch_recovery/{oldHash}`
- *   2. Creates or updates `/launch_claims/{newUid}` with the original `userNumber` and `batch` (without incrementing `/launch_offer/counter`)
- *   3. Deletes `/launch_recovery/{oldHash}` (one-time use)
- *   4. Creates `/launch_recovery/{newHash}` for a newly issued recovery code
+ * Preserves `isGiftRecipient` and `giftIssuedHash` across device recovery so recipients cannot re-gift
+ * and pioneers cannot generate a second gift invite.
  */
 export async function recoverLaunchOfferWithCode(
   rawCodeInput: string
@@ -559,6 +624,11 @@ export async function recoverLaunchOfferWithCode(
         if (userNumber < 1 || userNumber > LAUNCH_BATCH_2_MAX || (batch !== 1 && batch !== 2)) {
           throw new Error('RECOVERY_NOT_FOUND_OR_USED');
         }
+        const isGiftRecipient = Boolean(recData?.isGiftRecipient);
+        const giftIssuedHash =
+          typeof recData?.giftIssuedHash === 'string' && /^[a-f0-9]{64}$/.test(recData.giftIssuedHash)
+            ? recData.giftIssuedHash
+            : undefined;
 
         tx.set(claimRef, {
           uid: newUid,
@@ -566,6 +636,8 @@ export async function recoverLaunchOfferWithCode(
           batch,
           claimedAt: serverTimestamp(),
           recoveredFromHash: oldHash,
+          ...(isGiftRecipient ? { isGiftRecipient: true } : {}),
+          ...(giftIssuedHash ? { giftIssuedHash } : {}),
         });
 
         tx.delete(oldRecoveryRef);
@@ -574,6 +646,8 @@ export async function recoverLaunchOfferWithCode(
           uid: newUid,
           userNumber,
           batch,
+          ...(isGiftRecipient ? { isGiftRecipient: true } : {}),
+          ...(giftIssuedHash ? { giftIssuedHash } : {}),
           createdAt: serverTimestamp(),
         });
 
@@ -586,6 +660,8 @@ export async function recoverLaunchOfferWithCode(
           assignedAt: Date.now(),
           claimedGift: true,
           recoveryCode: newCode,
+          ...(isGiftRecipient ? { isGiftRecipient: true } : {}),
+          ...(giftIssuedHash ? { giftIssuedHash } : {}),
         } satisfies LaunchOfferAssignment;
       }),
       FIREBASE_NETWORK_TIMEOUT_MS
@@ -607,10 +683,330 @@ export async function recoverLaunchOfferWithCode(
   }
 }
 
+/**
+ * Generates (at most once) a one-time friend gift invite (`YAAD-GIFT-XXXX-XXXX-XXXX`)
+ * for an eligible Pioneer user (Batch 1 -> Lifetime, Batch 2 -> 1-Year).
+ * Strictly blocked for gift recipients (`isGiftRecipient === true`) and after 1 gift is issued.
+ */
+export async function issuePioneerGiftInvite(): Promise<{
+  ok: boolean;
+  giftCode?: string;
+  alreadyIssued?: boolean;
+  errorCode?:
+    | 'NOT_PIONEER'
+    | 'RECIPIENT_CANNOT_GIFT'
+    | 'ALREADY_ISSUED_ELSEWHERE'
+    | 'UNCONFIGURED'
+    | 'NETWORK_ERROR';
+  assignment?: LaunchOfferAssignment;
+}> {
+  const local = readLocalLaunchOfferSync();
+  const native = await readNativeLaunchOffer();
+  const current = local || native;
+
+  if (!current || (current.batch !== 1 && current.batch !== 2) || !current.userNumber) {
+    return { ok: false, errorCode: 'NOT_PIONEER' };
+  }
+  if (current.isGiftRecipient) {
+    return { ok: false, errorCode: 'RECIPIENT_CANNOT_GIFT' };
+  }
+  if (current.giftIssuedCode) {
+    const normalized = normalizeGiftCode(current.giftIssuedCode);
+    if (normalized) {
+      return {
+        ok: true,
+        giftCode: normalized,
+        alreadyIssued: true,
+        assignment: current,
+      };
+    }
+  }
+  if (current.giftIssuedHash) {
+    return { ok: false, errorCode: 'ALREADY_ISSUED_ELSEWHERE', assignment: current };
+  }
+
+  const services = getFirebaseLaunchServices();
+  if (!services) {
+    return { ok: false, errorCode: 'UNCONFIGURED' };
+  }
+
+  try {
+    const { auth, db } = services;
+    let currentUser = auth.currentUser;
+    if (!currentUser) {
+      const cred = await withTimeout(signInAnonymously(auth), FIREBASE_NETWORK_TIMEOUT_MS);
+      currentUser = cred.user;
+    }
+    if (!currentUser?.uid) {
+      return { ok: false, errorCode: 'NETWORK_ERROR' };
+    }
+
+    const uid = currentUser.uid;
+    const giftCode = generateLaunchGiftCode();
+    const giftHash = await sha256Hex(giftCode);
+    const claimRef = doc(db, 'launch_claims', uid);
+    const inviteRef = doc(db, 'gift_invites', giftHash);
+
+    await withTimeout(
+      runTransaction(db, async (tx) => {
+        const claimSnap = await tx.get(claimRef);
+        if (!claimSnap.exists()) {
+          throw new Error('PIONEER_CLAIM_MISSING');
+        }
+        const claimData = claimSnap.data();
+        if (claimData?.isGiftRecipient === true) {
+          throw new Error('RECIPIENT_CANNOT_GIFT');
+        }
+        if (claimData?.giftIssuedHash) {
+          throw new Error('ALREADY_ISSUED_ELSEWHERE');
+        }
+        const userNumber = Number(claimData?.userNumber || current.userNumber || 0);
+        const batch = computeBatchFromUserNumber(userNumber);
+        if (batch !== 1 && batch !== 2) {
+          throw new Error('NOT_PIONEER');
+        }
+
+        tx.set(inviteRef, {
+          issuerUid: uid,
+          issuerUserNumber: userNumber,
+          batch,
+          status: 'available',
+          createdAt: serverTimestamp(),
+        });
+
+        tx.update(claimRef, {
+          giftIssuedHash: giftHash,
+          giftIssuedAt: serverTimestamp(),
+        });
+      }),
+      FIREBASE_NETWORK_TIMEOUT_MS
+    );
+
+    const updated: LaunchOfferAssignment = {
+      ...current,
+      uid,
+      status: 'assigned',
+      claimedGift: true,
+      giftIssuedCode: giftCode,
+      giftIssuedHash: giftHash,
+      giftRedeemedByOther: false,
+    };
+    writeLocalLaunchOffer(updated);
+    await writeNativeLaunchOffer(updated);
+
+    return {
+      ok: true,
+      giftCode,
+      alreadyIssued: false,
+      assignment: updated,
+    };
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error);
+    if (msg.includes('RECIPIENT_CANNOT_GIFT')) {
+      return { ok: false, errorCode: 'RECIPIENT_CANNOT_GIFT' };
+    }
+    if (msg.includes('ALREADY_ISSUED_ELSEWHERE')) {
+      return { ok: false, errorCode: 'ALREADY_ISSUED_ELSEWHERE' };
+    }
+    if (msg.includes('NOT_PIONEER') || msg.includes('PIONEER_CLAIM_MISSING')) {
+      return { ok: false, errorCode: 'NOT_PIONEER' };
+    }
+    return { ok: false, errorCode: 'NETWORK_ERROR' };
+  }
+}
+
+/**
+ * Checks Firestore to see if the pioneer's issued gift invite has been redeemed by their friend.
+ */
+export async function refreshPioneerGiftStatus(): Promise<LaunchOfferAssignment | null> {
+  const local = readLocalLaunchOfferSync();
+  const native = await readNativeLaunchOffer();
+  const current = local || native;
+  if (!current || current.isGiftRecipient || !current.giftIssuedHash) {
+    return current;
+  }
+
+  const services = getFirebaseLaunchServices();
+  if (!services) return current;
+
+  try {
+    const { auth, db } = services;
+    if (!auth.currentUser) {
+      await withTimeout(signInAnonymously(auth), FIREBASE_NETWORK_TIMEOUT_MS);
+    }
+    const inviteSnap = await withTimeout(
+      getDoc(doc(db, 'gift_invites', current.giftIssuedHash)),
+      FIREBASE_NETWORK_TIMEOUT_MS
+    );
+    if (inviteSnap.exists()) {
+      const redeemed = inviteSnap.data()?.status === 'redeemed';
+      if (Boolean(current.giftRedeemedByOther) !== redeemed) {
+        const updated: LaunchOfferAssignment = {
+          ...current,
+          giftRedeemedByOther: redeemed,
+        };
+        writeLocalLaunchOffer(updated);
+        await writeNativeLaunchOffer(updated);
+        return updated;
+      }
+    }
+  } catch {
+    // Non-fatal offline check
+  }
+  return current;
+}
+
+/**
+ * Redeems a one-time pioneer gift code/link (`YAAD-GIFT-XXXX-XXXX-XXXX`) on a friend's device.
+ * Atomically marks `/gift_invites/{hash}` as `redeemed` and creates `/launch_claims/{uid}` with `isGiftRecipient: true`.
+ */
+export async function redeemGiftInviteCode(
+  rawCodeInput: string
+): Promise<{
+  ok: boolean;
+  errorCode?:
+    | 'INVALID_FORMAT'
+    | 'UNCONFIGURED'
+    | 'NOT_FOUND_OR_USED'
+    | 'SELF_REDEEM'
+    | 'ALREADY_HAS_GIFT_OR_PIONEER'
+    | 'NETWORK_ERROR';
+  assignment?: LaunchOfferAssignment;
+}> {
+  const normalizedCode = normalizeGiftCode(rawCodeInput);
+  if (!normalizedCode) {
+    return { ok: false, errorCode: 'INVALID_FORMAT' };
+  }
+
+  const local = readLocalLaunchOfferSync();
+  const native = await readNativeLaunchOffer();
+  const current = local || native;
+  if (current && (current.batch === 1 || current.batch === 2) && current.claimedGift) {
+    return { ok: false, errorCode: 'ALREADY_HAS_GIFT_OR_PIONEER' };
+  }
+
+  const services = getFirebaseLaunchServices();
+  if (!services) {
+    return { ok: false, errorCode: 'UNCONFIGURED' };
+  }
+
+  try {
+    const { auth, db } = services;
+    let currentUser = auth.currentUser;
+    if (!currentUser) {
+      const cred = await withTimeout(signInAnonymously(auth), FIREBASE_NETWORK_TIMEOUT_MS);
+      currentUser = cred.user;
+    }
+    if (!currentUser?.uid) {
+      return { ok: false, errorCode: 'NETWORK_ERROR' };
+    }
+
+    const uid = currentUser.uid;
+    const giftHash = await sha256Hex(normalizedCode);
+    const inviteRef = doc(db, 'gift_invites', giftHash);
+    const claimRef = doc(db, 'launch_claims', uid);
+
+    const recoveryCode = generateLaunchRecoveryCode();
+    const recoveryHash = await sha256Hex(recoveryCode);
+    const recoveryRef = doc(db, 'launch_recovery', recoveryHash);
+
+    const redeemedAssignment = await withTimeout(
+      runTransaction(db, async (tx) => {
+        const existingClaimSnap = await tx.get(claimRef);
+        if (existingClaimSnap.exists()) {
+          throw new Error('ALREADY_HAS_GIFT_OR_PIONEER');
+        }
+
+        const inviteSnap = await tx.get(inviteRef);
+        if (!inviteSnap.exists()) {
+          throw new Error('GIFT_NOT_FOUND_OR_USED');
+        }
+        const inv = inviteSnap.data();
+        if (inv?.status !== 'available') {
+          throw new Error('GIFT_NOT_FOUND_OR_USED');
+        }
+        if (inv?.issuerUid === uid) {
+          throw new Error('GIFT_SELF_REDEEM');
+        }
+        const issuerUserNumber = Number(inv?.issuerUserNumber || 0);
+        const batch = computeBatchFromUserNumber(issuerUserNumber);
+        if ((batch !== 1 && batch !== 2) || inv?.batch !== batch) {
+          throw new Error('GIFT_NOT_FOUND_OR_USED');
+        }
+
+        tx.update(inviteRef, {
+          status: 'redeemed',
+          redeemedByUid: uid,
+          redeemedAt: serverTimestamp(),
+        });
+
+        tx.set(claimRef, {
+          uid,
+          userNumber: issuerUserNumber,
+          batch,
+          claimedAt: serverTimestamp(),
+          isGiftRecipient: true,
+          redeemedGiftHash: giftHash,
+        });
+
+        tx.set(recoveryRef, {
+          uid,
+          userNumber: issuerUserNumber,
+          batch,
+          isGiftRecipient: true,
+          createdAt: serverTimestamp(),
+        });
+
+        return {
+          version: 1,
+          status: 'assigned' as const,
+          uid,
+          userNumber: issuerUserNumber,
+          batch,
+          assignedAt: Date.now(),
+          claimedGift: true,
+          isGiftRecipient: true,
+          redeemedGiftHash: giftHash,
+          recoveryCode,
+        } satisfies LaunchOfferAssignment;
+      }),
+      FIREBASE_NETWORK_TIMEOUT_MS
+    );
+
+    writeLocalLaunchOffer(redeemedAssignment);
+    await writeNativeLaunchOffer(redeemedAssignment);
+
+    return {
+      ok: true,
+      assignment: redeemedAssignment,
+    };
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error);
+    if (msg.includes('GIFT_NOT_FOUND_OR_USED')) {
+      return { ok: false, errorCode: 'NOT_FOUND_OR_USED' };
+    }
+    if (msg.includes('GIFT_SELF_REDEEM')) {
+      return { ok: false, errorCode: 'SELF_REDEEM' };
+    }
+    if (msg.includes('ALREADY_HAS_GIFT_OR_PIONEER')) {
+      return { ok: false, errorCode: 'ALREADY_HAS_GIFT_OR_PIONEER' };
+    }
+    return { ok: false, errorCode: 'NETWORK_ERROR' };
+  }
+}
+
 export function getSavedLaunchRecoveryCodeSync(): string | null {
   const local = readLocalLaunchOfferSync();
   if (local?.recoveryCode) {
     return normalizeRecoveryCode(local.recoveryCode);
+  }
+  return null;
+}
+
+export function getSavedLaunchGiftIssuedCodeSync(): string | null {
+  const local = readLocalLaunchOfferSync();
+  if (local?.giftIssuedCode && !local?.isGiftRecipient) {
+    return normalizeGiftCode(local.giftIssuedCode);
   }
   return null;
 }
@@ -678,6 +1074,11 @@ export async function syncLaunchOfferAssignment(): Promise<LaunchOfferSyncResult
         const existingNum = Number(claimData?.userNumber || 0);
         const existingBatch = computeBatchFromUserNumber(existingNum);
         if (existingNum >= 1 && existingNum <= LAUNCH_BATCH_2_MAX && (existingBatch === 1 || existingBatch === 2)) {
+          const isGiftRecipient = Boolean(claimData?.isGiftRecipient);
+          const giftIssuedHash =
+            typeof claimData?.giftIssuedHash === 'string' && /^[a-f0-9]{64}$/.test(claimData.giftIssuedHash)
+              ? claimData.giftIssuedHash
+              : undefined;
           const restoredClaim: LaunchOfferAssignment = {
             version: 1,
             status: 'assigned',
@@ -685,6 +1086,8 @@ export async function syncLaunchOfferAssignment(): Promise<LaunchOfferSyncResult
             userNumber: existingNum,
             batch: existingBatch,
             assignedAt: Date.now(),
+            ...(isGiftRecipient ? { isGiftRecipient: true, claimedGift: true } : {}),
+            ...(giftIssuedHash ? { giftIssuedHash } : {}),
           };
           writeLocalLaunchOffer(restoredClaim);
           await writeNativeLaunchOffer(restoredClaim);
@@ -721,6 +1124,11 @@ export async function syncLaunchOfferAssignment(): Promise<LaunchOfferSyncResult
             const existingNum = Number(claimData?.userNumber || 0);
             const existingBatch = computeBatchFromUserNumber(existingNum);
             if (existingNum >= 1 && existingNum <= LAUNCH_BATCH_2_MAX && (existingBatch === 1 || existingBatch === 2)) {
+              const isGiftRecipient = Boolean(claimData?.isGiftRecipient);
+              const giftIssuedHash =
+                typeof claimData?.giftIssuedHash === 'string' && /^[a-f0-9]{64}$/.test(claimData.giftIssuedHash)
+                  ? claimData.giftIssuedHash
+                  : undefined;
               return {
                 version: 1,
                 status: 'assigned' as const,
@@ -728,6 +1136,8 @@ export async function syncLaunchOfferAssignment(): Promise<LaunchOfferSyncResult
                 userNumber: existingNum,
                 batch: existingBatch,
                 assignedAt: Date.now(),
+                ...(isGiftRecipient ? { isGiftRecipient: true, claimedGift: true } : {}),
+                ...(giftIssuedHash ? { giftIssuedHash } : {}),
               } satisfies LaunchOfferAssignment;
             }
           }

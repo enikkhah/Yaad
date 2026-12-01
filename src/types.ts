@@ -46,6 +46,8 @@ export interface IdeaNote {
   deletedAt?: number;          // Recycle Bin deletion timestamp
 }
 
+export type TtsVoiceGender = 'female' | 'male';
+
 export interface AppSettings {
   language?: 'fa' | 'en';
   theme: AppTheme;
@@ -54,6 +56,7 @@ export interface AppSettings {
   fontSize?: 'small' | 'normal' | 'large' | 'xlarge' | number; // Number for slider (e.g. 13 to 24px) or legacy string
   systemNotificationsEnabled?: boolean;
   ttsVoiceRate: number; // 0.8 - 1.2
+  ttsVoiceGender?: TtsVoiceGender; // 'female' | 'male'
   defaultRingTune: Category;
   alarmSound: PhoneAlarmSound;
   alarmVolume: number; // 0.0 - 1.0

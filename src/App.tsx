@@ -114,6 +114,7 @@ import {
   ProFeatureId,
   reconcileProEntitlement,
 } from './utils/proEntitlement';
+import { normalizeGiftCode } from './utils/launchOffer';
 import { dismissTrialBanner } from './utils/trialManager';
 import { 
   Plus, 
@@ -391,6 +392,7 @@ export default function App() {
   }, [proEntitlement]);
   const [isProPaywallOpen, setIsProPaywallOpen] = useState(false);
   const [paywallBlockedFeature, setPaywallBlockedFeature] = useState<ProFeatureId | null>(null);
+  const [pendingGiftCode, setPendingGiftCode] = useState<string | null>(null);
   const [trialBannerDismissedInSession, setTrialBannerDismissedInSession] = useState(false);
 
   const openProPaywall = useCallback((feature?: ProFeatureId) => {
@@ -1700,7 +1702,23 @@ export default function App() {
     };
     syncEntitlementNow();
 
+    // Support direct gift links (?gift=YAAD-GIFT-... on web, or yaad://gift?code=... on Android)
+    const handleGiftUrl = (rawUrl: string) => {
+      if (!rawUrl) return;
+      const parsedGift = normalizeGiftCode(rawUrl);
+      if (parsedGift) {
+        setPendingGiftCode(parsedGift);
+        openProPaywall();
+      }
+    };
+    try {
+      if (window.location.search) {
+        handleGiftUrl(window.location.href);
+      }
+    } catch {}
+
     let proAppResumeListener: { remove: () => Promise<void> } | null = null;
+    let giftUrlOpenListener: { remove: () => Promise<void> } | null = null;
     try {
       CapacitorApp.addListener('appStateChange', ({ isActive }) => {
         if (isActive) {
@@ -1709,6 +1727,14 @@ export default function App() {
       })
         .then((handle) => {
           proAppResumeListener = handle;
+        })
+        .catch(() => {});
+
+      CapacitorApp.addListener('appUrlOpen', ({ url }) => {
+        handleGiftUrl(url);
+      })
+        .then((handle) => {
+          giftUrlOpenListener = handle;
         })
         .catch(() => {});
     } catch {}
@@ -1724,6 +1750,9 @@ export default function App() {
       window.removeEventListener('appinstalled', handleAppInstalled);
       if (proAppResumeListener) {
         proAppResumeListener.remove().catch(() => {});
+      }
+      if (giftUrlOpenListener) {
+        giftUrlOpenListener.remove().catch(() => {});
       }
     };
   }, [applyRestoredBackupIfNeeded, openProPaywall]);
@@ -3467,6 +3496,10 @@ export default function App() {
     newIdeaData: Omit<IdeaNote, 'id' | 'createdAt'>,
     reminderData?: Omit<Reminder, 'id' | 'createdAt' | 'status' | 'postponeCount'> | null
   ) => {
+    if (!proEntitlementRef.current.hasProAccess) {
+      openProPaywall('ideas');
+      return;
+    }
     let linkedRemId = editingIdea?.linkedReminderId;
 
     if (reminderData) {
@@ -5242,8 +5275,10 @@ export default function App() {
                           type="button"
                           onClick={() => {
                             setActiveMainTab('ideas');
-                            setEditingIdea(idea);
-                            setIsIdeaModalOpen(true);
+                            if (proEntitlement.hasProAccess) {
+                              setEditingIdea(idea);
+                              setIsIdeaModalOpen(true);
+                            }
                           }}
                           className="w-full text-start p-2 rounded-lg bg-stone-900 hover:bg-stone-800 border border-stone-800/80 flex items-center justify-between gap-2 transition-colors cursor-pointer"
                         >
@@ -5295,16 +5330,16 @@ export default function App() {
                         : `${toPersianDigits(proEntitlement.trial.remainingDays)} روز تا پایان دوره ۴۰ روزه رایگان امکانات Pro`
                       : isEn
                       ? 'Your 40-day YAAD Pro trial has ended'
-                      : 'دوره ۴۰ روزه هدیه امکانات Pro به پایان رسیده است'}
+                      : 'دوره ۴۰ روزه رایگان یاد به پایان رسید'}
                   </p>
                   <p className="text-[11px] text-stone-300 leading-relaxed mt-0.5">
                     {proEntitlement.trial.isTrialActive
                       ? isEn
-                        ? 'All Pro features are unlocked. Upgrade anytime to keep occasions, geofences, sketches, photos, and themes active.'
-                        : 'همه امکانات پیشرفته برای شما فعال است. برای ادامه استفاده بدون وقفه پس از روز ۴۰، نسخه Pro را ببینید.'
+                        ? 'Occasions, locations/geofences & idea creation are unlocked for 40 days. Reminders & full-screen alarms stay free forever.'
+                        : 'ثبت مناسبت، مکان و حصار مکانی و ثبت ایده در دوره ۴۰ روزه باز است. یادآور و اعلان تمام‌صفحه همیشه رایگان می‌مانند.'
                       : isEn
-                      ? 'Unlimited reminders, full-screen alarms & JSON backups stay free forever, and all your saved data is safe. Upgrade to unlock Pro creation & editing.'
-                      : 'یادآورهای نامحدود، زنگ تمام‌صفحه و پشتیبان‌گیری (JSON) همچنان رایگان است و همه اطلاعات قبلی شما حفظ شده است. برای باز کردن ساخت/ویرایش امکانات پیشرفته ارتقا دهید.'}
+                      ? 'Creating occasions, locations/geofences & ideas is now restricted (your saved data stays viewable). Reminders & full-screen alarms stay free forever — upgrade to 1-Year (99k) or Lifetime (299k).'
+                      : 'ثبت مناسبت، مکان/حصار مکانی و ایده محدود شده است (اطلاعات قبلی شما حفظ و قابل مشاهده هستند). یادآور و اعلان تمام‌صفحه همیشه رایگان می‌مانند؛ ارتقا با پرو یک‌ساله (۹۹ هزار تومان) یا مادام‌العمر (۲۹۹ هزار تومان).'}
                   </p>
                 </div>
               </div>
@@ -5314,7 +5349,7 @@ export default function App() {
                   onClick={() => openProPaywall()}
                   className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs font-black shadow-sm active:scale-95 transition-all cursor-pointer"
                 >
-                  {isEn ? 'View YAAD Pro' : 'مشاهده نسخه Pro'}
+                  {isEn ? '1Y (99k) / Lifetime (299k)' : 'ارتقا (۹۹ / ۲۹۹ هزار تومان)'}
                 </button>
                 <button
                   type="button"
@@ -5426,6 +5461,10 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => {
+                  if (!proEntitlement.hasProAccess) {
+                    openProPaywall('ideas');
+                    return;
+                  }
                   setEditingIdea(null);
                   setOpenIdeaReminderMenuByDefault(false);
                   setIsIdeaModalOpen(true);
@@ -5436,6 +5475,7 @@ export default function App() {
                 <span className="text-white font-black">
                   {isEn ? 'Capture New Idea' : 'ثبت فکر یا ایده جدید'}
                 </span>
+                <ProBadge locked={!proEntitlement.hasProAccess} />
               </button>
             </div>
 
@@ -5447,17 +5487,26 @@ export default function App() {
                     idea={idea}
                     onDelete={handleDeleteIdea}
                     onEdit={(item) => {
+                      if (!proEntitlement.hasProAccess) {
+                        openProPaywall('ideas');
+                        return;
+                      }
                       setEditingIdea(item);
                       setOpenIdeaReminderMenuByDefault(false);
                       setIsIdeaModalOpen(true);
                     }}
                     onSetReminder={(item) => {
+                      if (!proEntitlement.hasProAccess) {
+                        openProPaywall('ideas');
+                        return;
+                      }
                       setEditingIdea(item);
                       setOpenIdeaReminderMenuByDefault(true);
                       setIsIdeaModalOpen(true);
                     }}
                     onViewImage={(url) => setViewingImageUrl(url)}
                     language={settings.language}
+                    hasProAccess={proEntitlement.hasProAccess}
                   />
                 ))}
               </div>
@@ -5480,11 +5529,20 @@ export default function App() {
                 </div>
                 <button
                   type="button"
-                  onClick={() => setIsIdeaModalOpen(true)}
+                  onClick={() => {
+                    if (!proEntitlement.hasProAccess) {
+                      openProPaywall('ideas');
+                      return;
+                    }
+                    setEditingIdea(null);
+                    setOpenIdeaReminderMenuByDefault(false);
+                    setIsIdeaModalOpen(true);
+                  }}
                   className="btn-brand-submit min-h-[48px] inline-flex items-center justify-center gap-2 px-6 py-3 rounded-2xl bg-[#FF8C00] hover:bg-[#FF9E1F] text-white font-black text-xs sm:text-sm transition-all duration-200 shadow-lg shadow-[#FF8C00]/25 active:scale-95 cursor-pointer mx-auto"
                 >
                   <Plus className="w-4 h-4 text-white stroke-[3]" />
                   <span>{isEn ? 'Create New Idea' : 'ثبت اولین ایده'}</span>
+                  <ProBadge locked={!proEntitlement.hasProAccess} />
                 </button>
               </div>
             )}
@@ -5654,6 +5712,10 @@ export default function App() {
                           setIsLocationModalOpen(true);
                         }}
                         onCreateIdeaFromLocation={(targetLoc) => {
+                          if (!proEntitlement.hasProAccess) {
+                            openProPaywall('ideas');
+                            return;
+                          }
                           setEditingIdea({
                             id: 'temp_idea',
                             title: `یادداشت درباره: ${targetLoc.title}`,
@@ -5838,16 +5900,25 @@ export default function App() {
                   type="button"
                   onClick={() => {
                     setIsCreateChoiceOpen(false);
+                    if (!proEntitlement.hasProAccess) {
+                      openProPaywall('ideas');
+                      return;
+                    }
+                    setEditingIdea(null);
+                    setOpenIdeaReminderMenuByDefault(false);
                     setIsIdeaModalOpen(true);
                   }}
-                  className="w-full min-h-[48px] flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-stone-800 text-stone-200 hover:text-indigo-400 transition-all duration-200 cursor-pointer group active:scale-95 border border-transparent hover:border-stone-700/60 animate-fab-item-3"
+                  className="w-full min-h-[48px] flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl hover:bg-stone-800 text-stone-200 hover:text-indigo-400 transition-all duration-200 cursor-pointer group active:scale-95 border border-transparent hover:border-stone-700/60 animate-fab-item-3"
                 >
-                  <div className="w-9 h-9 rounded-xl bg-indigo-500/10 border border-indigo-500/30 text-indigo-400 flex items-center justify-center shrink-0 group-hover:scale-110 transition-transform duration-200">
-                    <Lightbulb className="w-4.5 h-4.5" />
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-9 h-9 rounded-xl bg-indigo-500/10 border border-indigo-500/30 text-indigo-400 flex items-center justify-center shrink-0 group-hover:scale-110 transition-transform duration-200">
+                      <Lightbulb className="w-4.5 h-4.5" />
+                    </div>
+                    <span className="text-sm font-bold text-stone-200 group-hover:text-indigo-300">
+                      {isEn ? 'Capture Idea' : 'ثبت ایده'}
+                    </span>
                   </div>
-                  <span className="text-sm font-bold text-stone-200 group-hover:text-indigo-300">
-                    {isEn ? 'Capture Idea' : 'ثبت ایده'}
-                  </span>
+                  <ProBadge locked={!proEntitlement.hasProAccess} />
                 </button>
 
                 {/* Option 4: Location */}
@@ -6104,6 +6175,8 @@ export default function App() {
         language={settings.language === 'en' ? 'en' : 'fa'}
         entitlement={proEntitlement}
         blockedFeature={paywallBlockedFeature}
+        initialGiftCode={pendingGiftCode}
+        onConsumeInitialGiftCode={() => setPendingGiftCode(null)}
         onEntitlementUpdated={(next) => setProEntitlement(next)}
       />
 

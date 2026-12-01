@@ -26,7 +26,7 @@
     },
     "LaunchOfferClaim": {
       "title": "LaunchOfferClaim",
-      "description": "Per-installation claim record associating an anonymous UID with a launch offer slot (1..730), created either via initial counter increment or atomic one-time recovery code consumption.",
+      "description": "Per-installation claim record associating an anonymous UID with a pioneer launch offer slot (1..730) or a one-time friend gift entitlement.",
       "type": "object",
       "properties": {
         "uid": {
@@ -38,7 +38,7 @@
         },
         "userNumber": {
           "type": "number",
-          "description": "Sequential 1-based installation number (1..730) assigned from LaunchOfferCounter or recovered via one-time recovery code."
+          "description": "Sequential 1-based installation number (1..730) assigned from LaunchOfferCounter, recovered via one-time recovery code, or inherited from a pioneer's gift invite."
         },
         "batch": {
           "type": "number",
@@ -48,7 +48,7 @@
         "claimedAt": {
           "type": "string",
           "format": "date-time",
-          "description": "Server timestamp when the installation claimed or recovered its batch slot."
+          "description": "Server timestamp when the installation claimed, recovered, or redeemed its batch slot."
         },
         "recoveredFromHash": {
           "type": "string",
@@ -56,6 +56,29 @@
           "minLength": 64,
           "maxLength": 64,
           "pattern": "^[a-f0-9]{64}$"
+        },
+        "isGiftRecipient": {
+          "type": "boolean",
+          "description": "True when this entitlement was received via a pioneer's one-time gift invite; prevents re-gifting."
+        },
+        "redeemedGiftHash": {
+          "type": "string",
+          "description": "Lowercase SHA-256 hex digest of the consumed /gift_invites/{hash} document for gift recipients.",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "giftIssuedHash": {
+          "type": "string",
+          "description": "Write-once lowercase SHA-256 hex digest of the single /gift_invites/{hash} document issued by a pioneer.",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "giftIssuedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the pioneer issued their single gift invite."
         }
       },
       "required": ["uid", "userNumber", "batch", "claimedAt"]
@@ -81,6 +104,17 @@
           "description": "Launch batch associated with the gift: 1 (Lifetime) or 2 (1-Year).",
           "enum": [1, 2]
         },
+        "isGiftRecipient": {
+          "type": "boolean",
+          "description": "Preserves gift-recipient status across device recovery so recipients cannot issue new gifts."
+        },
+        "giftIssuedHash": {
+          "type": "string",
+          "description": "Preserves issued gift hash across device recovery so pioneers cannot generate a second gift.",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[a-f0-9]{64}$"
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",
@@ -88,6 +122,52 @@
         }
       },
       "required": ["uid", "userNumber", "batch", "createdAt"]
+    },
+    "GiftInvite": {
+      "title": "GiftInvite",
+      "description": "One-time friend gift invite keyed by the SHA-256 hex digest of a 12-character gift code (raw code is never stored in Firestore).",
+      "type": "object",
+      "properties": {
+        "issuerUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the pioneer who issued this one-time gift invite.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "issuerUserNumber": {
+          "type": "number",
+          "description": "Pioneer slot number (1..730) of the issuer."
+        },
+        "batch": {
+          "type": "number",
+          "description": "Plan tier gifted: 1 (Lifetime Pro) or 2 (1-Year Pro).",
+          "enum": [1, 2]
+        },
+        "status": {
+          "type": "string",
+          "description": "Current gift status: available (unclaimed) or redeemed (consumed once).",
+          "enum": ["available", "redeemed"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the pioneer generated this gift invite."
+        },
+        "redeemedByUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the friend who redeemed this gift invite.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "redeemedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the gift invite was redeemed."
+        }
+      },
+      "required": ["issuerUid", "issuerUserNumber", "batch", "status", "createdAt"]
     }
   },
   "firestore": {
@@ -101,13 +181,19 @@
       "schema": {
         "$ref": "#/entities/LaunchOfferClaim"
       },
-      "description": "Claim document per Firebase Auth UID (created once via counter increment or updated/created via atomic recovery code transfer)."
+      "description": "Claim document per Firebase Auth UID (created once via counter increment, gift redemption, or atomic recovery code transfer)."
     },
     "/launch_recovery/{hash}": {
       "schema": {
         "$ref": "#/entities/LaunchOfferRecovery"
       },
       "description": "One-time recovery token lookup collection keyed by SHA-256 hex digest of the user's recovery code (allow list: if false)."
+    },
+    "/gift_invites/{hash}": {
+      "schema": {
+        "$ref": "#/entities/GiftInvite"
+      },
+      "description": "One-time friend gift invite collection keyed by SHA-256 hex digest of the pioneer's gift code (allow list: if false)."
     }
   }
 }
