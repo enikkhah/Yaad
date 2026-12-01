@@ -1201,6 +1201,396 @@ html:not(.dark)[data-theme="system"] .main-nav-tab-inactive svg {
   color: #78828B !important;
 }
 
+/* ==========================================================================
+   THEME #8: MONOLINE CARBON ("کربن خطی")
+   - Deep charcoal dot-matrix background (#080A0F + #141923 dots)
+   - Slate surfaces (#11161F) with 1px crisp borders (#1E293B) & rounded-2xl
+   - Monochrome crisp white monoline UI icons (#F1F5F9) & muted gray (#94A3B8)
+   - Strict selective brand amber (#FFB020) ONLY on #fab-create-btn & header logo
+   ========================================================================== */
+html[data-theme="monoline_carbon"],
+html[data-theme="monoline_carbon"] body,
+[data-theme="monoline_carbon"].min-h-screen {
+  background-color: #080A0F !important;
+  background-image: radial-gradient(#141923 1.25px, transparent 1.25px) !important;
+  background-size: 16px 16px !important;
+  color: #F1F5F9 !important;
+}
+
+[data-theme="monoline_carbon"] ::selection {
+  background-color: #F1F5F9 !important;
+  color: #080A0F !important;
+}
+
+/* Cards, Modals, Bottom Bar & Header Surfaces (#11161F + 1px #1E293B) */
+[data-theme="monoline_carbon"] header,
+[data-theme="monoline_carbon"] nav,
+[data-theme="monoline_carbon"] .bg-stone-900,
+[data-theme="monoline_carbon"] .bg-stone-900\/98,
+[data-theme="monoline_carbon"] .bg-stone-900\/95,
+[data-theme="monoline_carbon"] .bg-stone-900\/90,
+[data-theme="monoline_carbon"] .bg-stone-900\/85,
+[data-theme="monoline_carbon"] .bg-stone-900\/80,
+[data-theme="monoline_carbon"] .bg-stone-900\/70,
+[data-theme="monoline_carbon"] .bg-stone-900\/60,
+[data-theme="monoline_carbon"] .bg-stone-900\/50,
+[data-theme="monoline_carbon"] .bg-stone-900\/40,
+[data-theme="monoline_carbon"] .bg-stone-900\/30 {
+  background-color: #11161F !important;
+  background-image: none !important;
+  border-color: #1E293B !important;
+  color: #F1F5F9 !important;
+}
+
+/* Primary Canvas & Inset Wells (#080A0F / #0D121A) */
+[data-theme="monoline_carbon"] .bg-stone-950,
+[data-theme="monoline_carbon"] .bg-stone-950\/95,
+[data-theme="monoline_carbon"] .bg-stone-950\/90,
+[data-theme="monoline_carbon"] .bg-stone-950\/85,
+[data-theme="monoline_carbon"] .bg-stone-950\/80,
+[data-theme="monoline_carbon"] .bg-stone-950\/70,
+[data-theme="monoline_carbon"] .bg-stone-950\/60,
+[data-theme="monoline_carbon"] .bg-stone-950\/50,
+[data-theme="monoline_carbon"] .bg-stone-950\/40 {
+  background-color: #0D121A !important;
+  background-image: none !important;
+  border-color: #1E293B !important;
+  color: #F1F5F9 !important;
+}
+
+/* Raised / Interactive Slate Surfaces & Hover (#161D2A / #1E293B) */
+[data-theme="monoline_carbon"] .bg-stone-800,
+[data-theme="monoline_carbon"] .bg-stone-800\/95,
+[data-theme="monoline_carbon"] .bg-stone-800\/90,
+[data-theme="monoline_carbon"] .bg-stone-800\/80,
+[data-theme="monoline_carbon"] .bg-stone-800\/70,
+[data-theme="monoline_carbon"] .bg-stone-800\/60,
+[data-theme="monoline_carbon"] .bg-stone-800\/50,
+[data-theme="monoline_carbon"] .bg-stone-700,
+[data-theme="monoline_carbon"] .bg-stone-700\/80,
+[data-theme="monoline_carbon"] .hover\:bg-stone-800:hover,
+[data-theme="monoline_carbon"] .hover\:bg-stone-700:hover,
+[data-theme="monoline_carbon"] .hover\:bg-stone-900:hover {
+  background-color: #161D2A !important;
+  background-image: none !important;
+  border-color: #334155 !important;
+  color: #F1F5F9 !important;
+}
+
+/* Smooth rounded-2xl consistency across modal/card shells */
+[data-theme="monoline_carbon"] .rounded-3xl {
+  border-radius: 1rem !important;
+}
+[data-theme="monoline_carbon"] .rounded-t-3xl {
+  border-top-left-radius: 1rem !important;
+  border-top-right-radius: 1rem !important;
+}
+
+/* Borders */
+[data-theme="monoline_carbon"] .border-stone-800,
+[data-theme="monoline_carbon"] .border-stone-800\/90,
+[data-theme="monoline_carbon"] .border-stone-800\/80,
+[data-theme="monoline_carbon"] .border-stone-800\/70,
+[data-theme="monoline_carbon"] .border-stone-800\/60,
+[data-theme="monoline_carbon"] .border-stone-700,
+[data-theme="monoline_carbon"] .border-stone-700\/90,
+[data-theme="monoline_carbon"] .border-stone-700\/80,
+[data-theme="monoline_carbon"] .border-stone-700\/60,
+[data-theme="monoline_carbon"] .border-stone-600 {
+  border-color: #1E293B !important;
+}
+[data-theme="monoline_carbon"] .hover\:border-stone-700:hover,
+[data-theme="monoline_carbon"] .hover\:border-stone-600:hover {
+  border-color: #334155 !important;
+}
+
+/* Typography Hierarchy */
+[data-theme="monoline_carbon"] h1,
+[data-theme="monoline_carbon"] h2,
+[data-theme="monoline_carbon"] h3,
+[data-theme="monoline_carbon"] h4,
+[data-theme="monoline_carbon"] h5,
+[data-theme="monoline_carbon"] .text-white,
+[data-theme="monoline_carbon"] .text-stone-100,
+[data-theme="monoline_carbon"] .text-stone-200,
+[data-theme="monoline_carbon"] .text-stone-300 {
+  color: #F1F5F9 !important;
+}
+
+[data-theme="monoline_carbon"] .text-stone-400,
+[data-theme="monoline_carbon"] .text-stone-500,
+[data-theme="monoline_carbon"] .text-stone-600 {
+  color: #94A3B8 !important;
+}
+
+/* Neutralize all multi-color Tailwind text accents into crisp monochrome white / muted gray */
+[data-theme="monoline_carbon"] [class*="text-indigo-"],
+[data-theme="monoline_carbon"] [class*="text-emerald-"],
+[data-theme="monoline_carbon"] [class*="text-teal-"],
+[data-theme="monoline_carbon"] [class*="text-cyan-"],
+[data-theme="monoline_carbon"] [class*="text-sky-"],
+[data-theme="monoline_carbon"] [class*="text-amber-"],
+[data-theme="monoline_carbon"] [class*="text-yellow-"],
+[data-theme="monoline_carbon"] [class*="text-orange-"],
+[data-theme="monoline_carbon"] [class*="text-rose-"],
+[data-theme="monoline_carbon"] [class*="text-red-"],
+[data-theme="monoline_carbon"] [class*="text-pink-"],
+[data-theme="monoline_carbon"] [class*="text-purple-"],
+[data-theme="monoline_carbon"] [class*="text-violet-"],
+[data-theme="monoline_carbon"] [class*="text-green-"],
+[data-theme="monoline_carbon"] [class*="text-blue-"] {
+  color: #F1F5F9 !important;
+}
+
+[data-theme="monoline_carbon"] .text-xs[class*="text-indigo-4"],
+[data-theme="monoline_carbon"] .text-\[11px\][class*="text-"],
+[data-theme="monoline_carbon"] .text-\[10px\][class*="text-"] {
+  color: #94A3B8 !important;
+}
+
+/* Neutralize colorful badge/card/gradient backgrounds into monochrome slate */
+[data-theme="monoline_carbon"] [class*="bg-indigo-"],
+[data-theme="monoline_carbon"] [class*="bg-emerald-"],
+[data-theme="monoline_carbon"] [class*="bg-teal-"],
+[data-theme="monoline_carbon"] [class*="bg-cyan-"],
+[data-theme="monoline_carbon"] [class*="bg-sky-"],
+[data-theme="monoline_carbon"] [class*="bg-amber-"],
+[data-theme="monoline_carbon"] [class*="bg-yellow-"],
+[data-theme="monoline_carbon"] [class*="bg-orange-"],
+[data-theme="monoline_carbon"] [class*="bg-rose-"],
+[data-theme="monoline_carbon"] [class*="bg-red-"],
+[data-theme="monoline_carbon"] [class*="bg-pink-"],
+[data-theme="monoline_carbon"] [class*="bg-purple-"],
+[data-theme="monoline_carbon"] [class*="bg-violet-"],
+[data-theme="monoline_carbon"] [class*="bg-green-"],
+[data-theme="monoline_carbon"] [class*="bg-blue-"],
+[data-theme="monoline_carbon"] [class*="bg-gradient-"] {
+  background-image: none !important;
+  background-color: #161D2A !important;
+  color: #F1F5F9 !important;
+}
+
+/* Keep solid active/primary CTA controls crisp high-contrast monochrome white + dark ink */
+[data-theme="monoline_carbon"] .bg-indigo-500,
+[data-theme="monoline_carbon"] .bg-indigo-600,
+[data-theme="monoline_carbon"] .bg-emerald-500,
+[data-theme="monoline_carbon"] .bg-emerald-600 {
+  background-color: #F1F5F9 !important;
+  border-color: #F1F5F9 !important;
+  color: #080A0F !important;
+}
+[data-theme="monoline_carbon"] .bg-indigo-500 span,
+[data-theme="monoline_carbon"] .bg-indigo-600 span,
+[data-theme="monoline_carbon"] .bg-emerald-500 span,
+[data-theme="monoline_carbon"] .bg-emerald-600 span {
+  color: #080A0F !important;
+}
+
+/* Neutralize colorful borders into slate/white highlights */
+[data-theme="monoline_carbon"] [class*="border-indigo-"],
+[data-theme="monoline_carbon"] [class*="border-emerald-"],
+[data-theme="monoline_carbon"] [class*="border-teal-"],
+[data-theme="monoline_carbon"] [class*="border-cyan-"],
+[data-theme="monoline_carbon"] [class*="border-sky-"],
+[data-theme="monoline_carbon"] [class*="border-amber-"],
+[data-theme="monoline_carbon"] [class*="border-yellow-"],
+[data-theme="monoline_carbon"] [class*="border-orange-"],
+[data-theme="monoline_carbon"] [class*="border-rose-"],
+[data-theme="monoline_carbon"] [class*="border-red-"],
+[data-theme="monoline_carbon"] [class*="border-pink-"],
+[data-theme="monoline_carbon"] [class*="border-purple-"],
+[data-theme="monoline_carbon"] [class*="border-violet-"],
+[data-theme="monoline_carbon"] [class*="border-green-"],
+[data-theme="monoline_carbon"] [class*="border-blue-"] {
+  border-color: #334155 !important;
+}
+[data-theme="monoline_carbon"] [class*="ring-"] {
+  --tw-ring-color: #334155 !important;
+}
+
+/* Primary Submit Buttons (.btn-brand-submit): High-contrast Monochrome (#F1F5F9 bg, #080A0F text) — NO #FF8C00/#FFB020 */
+[data-theme="monoline_carbon"] .btn-brand-submit,
+[data-theme="monoline_carbon"] .btn-brand-submit:hover {
+  background: #F1F5F9 !important;
+  background-color: #F1F5F9 !important;
+  border-color: #F1F5F9 !important;
+  color: #080A0F !important;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5) !important;
+}
+[data-theme="monoline_carbon"] .btn-brand-submit:hover {
+  background: #FFFFFF !important;
+  background-color: #FFFFFF !important;
+}
+[data-theme="monoline_carbon"] .btn-brand-submit span {
+  color: #080A0F !important;
+}
+
+/* STRICT SELECTIVE BRAND AMBER (#FFB020) #1: Main Floating "+" FAB ONLY */
+[data-theme="monoline_carbon"] #fab-create-btn.fab-add-btn {
+  background: #FFB020 !important;
+  background-color: #FFB020 !important;
+  border-color: #FFB020 !important;
+  color: #080A0F !important;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.65) !important;
+}
+[data-theme="monoline_carbon"] #fab-create-btn.fab-add-btn:hover {
+  background: #FFBC40 !important;
+  background-color: #FFBC40 !important;
+  border-color: #FFBC40 !important;
+}
+[data-theme="monoline_carbon"] #fab-create-btn.fab-add-btn svg,
+[data-theme="monoline_carbon"] #fab-create-btn.fab-add-btn svg * {
+  color: #080A0F !important;
+  stroke: #080A0F !important;
+  fill: none !important;
+}
+
+/* Monochrome White Line UI Icons Across Entire App (#F1F5F9, transparent fill) */
+[data-theme="monoline_carbon"] svg:not([data-monoline-exempt="true"]) {
+  color: #F1F5F9 !important;
+  stroke: #F1F5F9 !important;
+  fill: none !important;
+}
+[data-theme="monoline_carbon"] svg:not([data-monoline-exempt="true"]) path,
+[data-theme="monoline_carbon"] svg:not([data-monoline-exempt="true"]) circle,
+[data-theme="monoline_carbon"] svg:not([data-monoline-exempt="true"]) rect,
+[data-theme="monoline_carbon"] svg:not([data-monoline-exempt="true"]) polygon,
+[data-theme="monoline_carbon"] svg:not([data-monoline-exempt="true"]) polyline,
+[data-theme="monoline_carbon"] svg:not([data-monoline-exempt="true"]) line {
+  stroke: currentColor !important;
+  fill: none !important;
+}
+[data-theme="monoline_carbon"] .bg-indigo-500 svg:not([data-monoline-exempt="true"]),
+[data-theme="monoline_carbon"] .bg-indigo-600 svg:not([data-monoline-exempt="true"]),
+[data-theme="monoline_carbon"] .bg-emerald-500 svg:not([data-monoline-exempt="true"]),
+[data-theme="monoline_carbon"] .bg-emerald-600 svg:not([data-monoline-exempt="true"]),
+[data-theme="monoline_carbon"] button.bg-\[\#F1F5F9\] svg:not([data-monoline-exempt="true"]),
+[data-theme="monoline_carbon"] .btn-brand-submit svg:not([data-monoline-exempt="true"]) {
+  color: #080A0F !important;
+  stroke: #080A0F !important;
+  fill: none !important;
+}
+
+/* Bottom Navigation Tabs (White Selected / Muted Gray Unselected) */
+[data-theme="monoline_carbon"] .main-nav-tab,
+[data-theme="monoline_carbon"] .main-nav-tab-active,
+[data-theme="monoline_carbon"] .main-nav-tab-inactive {
+  background: transparent !important;
+  background-color: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+[data-theme="monoline_carbon"] .main-nav-tab-active,
+[data-theme="monoline_carbon"] .main-nav-tab-active > span,
+[data-theme="monoline_carbon"] .main-nav-tab-active svg {
+  color: #F1F5F9 !important;
+  stroke: #F1F5F9 !important;
+}
+[data-theme="monoline_carbon"] .main-nav-tab-inactive,
+[data-theme="monoline_carbon"] .main-nav-tab-inactive > span,
+[data-theme="monoline_carbon"] .main-nav-tab-inactive svg {
+  color: #94A3B8 !important;
+  stroke: #94A3B8 !important;
+}
+
+/* Toggle Switches ([role="switch"]): Slate/White Highlights */
+[data-theme="monoline_carbon"] [role="switch"][aria-checked="true"] {
+  background-color: #161D2A !important;
+  border-color: #F1F5F9 !important;
+  box-shadow: none !important;
+}
+[data-theme="monoline_carbon"] [role="switch"][aria-checked="true"] > div[dir="ltr"] {
+  background-color: #F1F5F9 !important;
+  border-color: #F1F5F9 !important;
+  box-shadow: none !important;
+}
+[data-theme="monoline_carbon"] [role="switch"][aria-checked="true"] > div[dir="ltr"] > span {
+  background-color: #080A0F !important;
+}
+[data-theme="monoline_carbon"] [role="switch"][aria-checked="false"] {
+  background-color: #11161F !important;
+  border-color: #334155 !important;
+}
+[data-theme="monoline_carbon"] [role="switch"][aria-checked="false"] > div[dir="ltr"] {
+  background-color: #1E293B !important;
+  border-color: #334155 !important;
+}
+[data-theme="monoline_carbon"] [role="switch"][aria-checked="false"] > div[dir="ltr"] > span {
+  background-color: #94A3B8 !important;
+}
+
+/* Timeline NOW line, NOW badge, NEXT badge, Permission cards & Radar Switch */
+[data-theme="monoline_carbon"] .yaad-now-line {
+  background: linear-gradient(90deg, rgba(241, 245, 249, 0) 0%, rgba(241, 245, 249, 0.55) 35%, rgba(241, 245, 249, 0.55) 65%, rgba(241, 245, 249, 0) 100%) !important;
+}
+[data-theme="monoline_carbon"] .yaad-now-badge {
+  background-color: #11161F !important;
+  border-color: #F1F5F9 !important;
+  color: #F1F5F9 !important;
+  box-shadow: none !important;
+}
+[data-theme="monoline_carbon"] .yaad-now-badge span,
+[data-theme="monoline_carbon"] .yaad-now-badge.bg-indigo-500 span,
+[data-theme="monoline_carbon"] .yaad-now-badge .font-mono {
+  color: #F1F5F9 !important;
+}
+[data-theme="monoline_carbon"] .yaad-now-badge .bg-white {
+  background-color: #F1F5F9 !important;
+}
+[data-theme="monoline_carbon"] .yaad-next-badge {
+  background-color: #F1F5F9 !important;
+  border-color: #F1F5F9 !important;
+  color: #080A0F !important;
+  box-shadow: none !important;
+}
+[data-theme="monoline_carbon"] .yaad-next-badge span {
+  color: #080A0F !important;
+}
+[data-theme="monoline_carbon"] .yaad-next-dot {
+  background-color: #080A0F !important;
+}
+[data-theme="monoline_carbon"] .perm-card-granted {
+  background: #161D2A !important;
+  background-color: #161D2A !important;
+  border-color: #F1F5F9 !important;
+  color: #F1F5F9 !important;
+  box-shadow: none !important;
+}
+[data-theme="monoline_carbon"] .perm-card-granted span,
+[data-theme="monoline_carbon"] .perm-card-granted svg {
+  color: #F1F5F9 !important;
+  stroke: #F1F5F9 !important;
+}
+[data-theme="monoline_carbon"] .geofence-radar-active {
+  background: #11161F !important;
+  border-color: #F1F5F9 !important;
+  box-shadow: none !important;
+}
+[data-theme="monoline_carbon"] .geofence-radius-slider {
+  border-color: #334155 !important;
+}
+[data-theme="monoline_carbon"] .geofence-radius-slider::-webkit-slider-thumb {
+  background: #F1F5F9 !important;
+  border-color: #080A0F !important;
+  box-shadow: 0 0 0 2px #334155 !important;
+}
+[data-theme="monoline_carbon"] .geofence-radius-slider::-moz-range-thumb {
+  background: #F1F5F9 !important;
+  border-color: #080A0F !important;
+  box-shadow: 0 0 0 2px #334155 !important;
+}
+
+/* Monochrome Scrollbar */
+html[data-theme="monoline_carbon"] ::-webkit-scrollbar-track {
+  background: #080A0F;
+}
+html[data-theme="monoline_carbon"] ::-webkit-scrollbar-thumb {
+  background: #334155;
+}
+html[data-theme="monoline_carbon"] ::-webkit-scrollbar-thumb:hover {
+  background: #94A3B8;
+}
+
 @keyframes yaadFabHoldRing {
   from {
     stroke-dashoffset: 182;

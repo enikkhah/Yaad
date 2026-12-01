@@ -1,7 +1,7 @@
 export type Category = 'work' | 'family' | 'other';
 export type Priority = 'high' | 'medium' | 'low';
 export type ReminderStatus = 'pending' | 'completed' | 'postponed' | 'cancelled';
-export type AppTheme = 'system' | 'dark-gold' | 'dark-slate' | 'light-clean' | 'sketch-contrast' | 'jade_warm_light' | 'midnight_blue_silver';
+export type AppTheme = 'system' | 'dark-gold' | 'dark-slate' | 'light-clean' | 'sketch-contrast' | 'jade_warm_light' | 'midnight_blue_silver' | 'monoline_carbon';
 
 export type PhoneAlarmSound =
   | 'digital_beep'

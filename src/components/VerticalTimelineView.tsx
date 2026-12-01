@@ -422,13 +422,13 @@ export const VerticalTimelineView: React.FC<VerticalTimelineViewProps> = ({
             {/* The 'NOW' Line even when empty */}
             <div ref={nowMarkerRef} className="relative py-4 flex items-center justify-center">
               <div
-                className="absolute inset-x-0 h-0.5"
+                className="yaad-now-line absolute inset-x-0 h-0.5"
                 style={{
                   background:
                     'linear-gradient(90deg, rgba(255, 140, 0, 0) 0%, #FF8C00 35%, #FF8C00 65%, rgba(255, 140, 0, 0) 100%)',
                 }}
               />
-              <div className="relative z-10 px-4 py-1.5 rounded-full bg-indigo-500 text-white font-black text-xs shadow-lg shadow-indigo-500/20 flex items-center gap-2 border border-indigo-400">
+              <div className="yaad-now-badge relative z-10 px-4 py-1.5 rounded-full bg-indigo-500 text-white font-black text-xs shadow-lg shadow-indigo-500/20 flex items-center gap-2 border border-indigo-400">
                 <span className="w-2 h-2 rounded-full bg-white animate-pulse" />
                 <span>{isEn ? 'NOW' : 'اکنون'}</span>
                 <span className="font-mono">{liveTimeString}</span>
@@ -500,14 +500,14 @@ export const VerticalTimelineView: React.FC<VerticalTimelineViewProps> = ({
                 >
                   {/* Horizontal line across the container */}
                   <div
-                    className="absolute inset-x-0 h-0.5"
+                    className="yaad-now-line absolute inset-x-0 h-0.5"
                     style={{
                       background:
                         'linear-gradient(90deg, rgba(255, 140, 0, 0) 0%, #FF8C00 35%, #FF8C00 65%, rgba(255, 140, 0, 0) 100%)',
                     }}
                   />
                   {/* Centered Small Badge with Live Clock */}
-                  <div className="relative z-10 px-4 py-1.5 rounded-full bg-indigo-500 text-white font-black text-xs shadow-lg shadow-indigo-500/25 flex items-center gap-2 border border-indigo-300">
+                  <div className="yaad-now-badge relative z-10 px-4 py-1.5 rounded-full bg-indigo-500 text-white font-black text-xs shadow-lg shadow-indigo-500/25 flex items-center gap-2 border border-indigo-300">
                     <span className="w-2 h-2 rounded-full bg-white animate-pulse" />
                     <span>{isEn ? 'NOW' : 'اکنون'}</span>
                     <span className="font-mono">{liveTimeString}</span>
@@ -629,8 +629,8 @@ export const VerticalTimelineView: React.FC<VerticalTimelineViewProps> = ({
                     {/* کادر شمارش معکوس برای یادآوری بعدی (خارج از محدوده برش سویپ تا بریده نشود) */}
                     {isNext && (
                       <div className="absolute -top-3.5 inset-x-0 flex items-center justify-center z-30 pointer-events-none">
-                        <div className="px-3 sm:px-4 py-1 rounded-full bg-emerald-500 text-stone-950 font-black text-xs shadow-lg shadow-emerald-500/35 flex items-center gap-2 border border-emerald-300 pointer-events-auto">
-                          <span className="w-2 h-2 rounded-full bg-stone-950 animate-pulse shrink-0" />
+                        <div className="yaad-next-badge px-3 sm:px-4 py-1 rounded-full bg-emerald-500 text-stone-950 font-black text-xs shadow-lg shadow-emerald-500/35 flex items-center gap-2 border border-emerald-300 pointer-events-auto">
+                          <span className="yaad-next-dot w-2 h-2 rounded-full bg-stone-950 animate-pulse shrink-0" />
                           <span className="tracking-wide uppercase text-[10px] sm:text-[11px]">
                             {isEn ? 'NEXT' : 'یادآوری بعدی'}
                           </span>

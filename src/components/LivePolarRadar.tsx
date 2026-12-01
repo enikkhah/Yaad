@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { AppTheme } from '../types';
 import { toPersianDigits } from '../utils/jalali';
 
 export interface PolarTrajectoryPoint {
@@ -19,6 +20,7 @@ interface LivePolarRadarProps {
   is5Hz?: boolean;
   isVisualOnly?: boolean;
   language?: 'fa' | 'en';
+  theme?: AppTheme;
 }
 
 /**
@@ -68,7 +70,10 @@ export const LivePolarRadar: React.FC<LivePolarRadarProps> = ({
   is5Hz = false,
   isVisualOnly = false,
   language = 'fa',
+  theme,
 }) => {
+  const isMonolineCarbon = theme === 'monoline_carbon';
+  const radarUid = useId().replace(/:/g, '');
   const [internalPingBeat, setInternalPingBeat] = useState<number>(0);
 
   useEffect(() => {
@@ -325,8 +330,22 @@ export const LivePolarRadar: React.FC<LivePolarRadarProps> = ({
     };
   }, [cx, cy, outerR]);
 
-  const trailColor = mode === 'exit' ? '#38BDF8' : '#FBBF24';
+  const trailColor = isMonolineCarbon ? '#F1F5F9' : mode === 'exit' ? '#38BDF8' : '#FBBF24';
   const pulseDurationSec = is5Hz ? 0.22 : 1.35;
+
+  const monolineSweepPath = useMemo(() => {
+    const startRad = (-52 * Math.PI) / 180;
+    const endRad = (0 * Math.PI) / 180;
+    const x1 = cx + outerR * Math.cos(startRad);
+    const y1 = cy + outerR * Math.sin(startRad);
+    const x2 = cx + outerR * Math.cos(endRad);
+    const y2 = cy + outerR * Math.sin(endRad);
+    return `M ${cx} ${cy} L ${x1.toFixed(1)} ${y1.toFixed(1)} A ${outerR} ${outerR} 0 0 1 ${x2.toFixed(1)} ${y2.toFixed(1)} Z`;
+  }, [cx, cy, outerR]);
+
+  const monolineDotsPatternId = `monoline-radar-dots-${radarUid}`;
+  const monolineSweepGradId = `monoline-radar-sweep-${radarUid}`;
+  const monolineClipId = `monoline-radar-clip-${radarUid}`;
 
   return (
     <div className="relative w-full flex items-center justify-center select-none">
@@ -335,247 +354,580 @@ export const LivePolarRadar: React.FC<LivePolarRadarProps> = ({
           viewBox={`0 0 ${svgW} ${svgH}`}
           className="w-full h-auto overflow-visible"
           aria-label={locationTitle}
+          data-monoline-exempt={isMonolineCarbon ? 'true' : undefined}
         >
-          {/* Dark Radar Interior Fill directly inside the Green Boundary Circle */}
-          <circle
-            cx={cx}
-            cy={cy}
-            r={outerR}
-            fill="#020806"
-          />
-
-          {/* Subtle Polar Range Guide Rings & Crosshairs */}
-          <circle
-            cx={cx}
-            cy={cy}
-            r={Math.round((outerR + centerR) * 0.52)}
-            fill="none"
-            stroke="rgba(16, 185, 129, 0.14)"
-            strokeWidth="1"
-            strokeDasharray="3 5"
-          />
-          <line
-            x1={cx}
-            y1={cy - outerR}
-            x2={cx}
-            y2={cy + outerR}
-            stroke="rgba(16, 185, 129, 0.1)"
-            strokeWidth="1"
-          />
-          <line
-            x1={cx - outerR}
-            y1={cy}
-            x2={cx + outerR}
-            y2={cy}
-            stroke="rgba(16, 185, 129, 0.1)"
-            strokeWidth="1"
-          />
-
-          {/* 1. North Indicator ('N' + Red Triangle ▲ directly above the green boundary circle) */}
-          <g transform={`translate(${cx}, ${cy - outerR - 20})`}>
-            <text
-              x="0"
-              y="0"
-              textAnchor="middle"
-              fill="#EF4444"
-              fontSize="13"
-              fontWeight="900"
-              fontFamily="sans-serif"
-            >
-              N
-            </text>
-            <polygon points="0,3 -8,17 8,17" fill="#EF4444" stroke="#B91C1C" strokeWidth="0.9" />
-          </g>
-
-          {/* 2. Outer Green Geofence Boundary Circle with Arc Gap for Radius Label */}
-          <path
-            d={boundaryArcPath}
-            fill="none"
-            stroke="#22C55E"
-            strokeWidth="2.8"
-            strokeLinecap="round"
-          />
-
-          {/* Radius Label on Top-Left Arc (e.g. "5000 متر") */}
-          <g
-            transform={`translate(${radiusLabelCoords.x.toFixed(1)}, ${radiusLabelCoords.y.toFixed(
-              1
-            )}) rotate(${radiusLabelCoords.rotateDeg})`}
-          >
-            <text
-              x="0"
-              y="4"
-              textAnchor="middle"
-              fill="#4ADE80"
-              fontSize="12.5"
-              fontWeight="900"
-              fontFamily="monospace, sans-serif"
-            >
-              {radiusFormatted}
-            </text>
-          </g>
-
-          {/* 3. Central 5% Target Zone (Filled Teal/Cyan Circle with Bright Green Border + Target Name) */}
-          <circle
-            cx={cx}
-            cy={cy}
-            r={centerR}
-            fill="rgba(20, 184, 166, 0.82)"
-            stroke="#22C55E"
-            strokeWidth="2.8"
-          />
-          <text
-            x={cx}
-            y={cy - centerR - 7}
-            textAnchor="middle"
-            fill="#C084FC"
-            fontSize="11.5"
-            fontWeight="800"
-          >
-            {locationTitle.length > 20 ? `${locationTitle.slice(0, 20)}…` : locationTitle}
-          </text>
-
-          {/* 4. Live Dotted Trajectory Path + Directional Chevrons */}
-          {pathD && (
+          {isMonolineCarbon ? (
             <>
-              <path
-                d={pathD}
-                fill="none"
-                stroke={trailColor}
-                strokeWidth="3.2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeDasharray="1 8"
-              />
-              {chevrons.map((ch, idx) => (
-                <g
-                  key={`chev-${idx}`}
-                  transform={`translate(${ch.x.toFixed(1)}, ${ch.y.toFixed(
-                    1
-                  )}) rotate(${ch.angleDeg.toFixed(1)})`}
+              <defs>
+                <pattern
+                  id={monolineDotsPatternId}
+                  width="12"
+                  height="12"
+                  patternUnits="userSpaceOnUse"
                 >
-                  <polyline
-                    points="-5,-4.5 4,0 -5,4.5"
-                    fill="none"
-                    stroke={trailColor}
-                    strokeWidth="2.2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
+                  <circle cx="6" cy="6" r="1.15" fill="#141923" />
+                </pattern>
+                <linearGradient id={monolineSweepGradId} x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stopColor="#F1F5F9" stopOpacity="0.0" />
+                  <stop offset="55%" stopColor="#F1F5F9" stopOpacity="0.06" />
+                  <stop offset="100%" stopColor="#F1F5F9" stopOpacity="0.24" />
+                </linearGradient>
+                <clipPath id={monolineClipId}>
+                  <circle cx={cx} cy={cy} r={outerR} />
+                </clipPath>
+              </defs>
+
+              {/* Tactical Charcoal-Black Dot-Matrix Interior */}
+              <circle cx={cx} cy={cy} r={outerR} fill="#080A0F" />
+              <circle cx={cx} cy={cy} r={outerR} fill={`url(#${monolineDotsPatternId})`} />
+
+              {/* Soft Translucent White Radar Sweep Animation */}
+              <g clipPath={`url(#${monolineClipId})`}>
+                <g>
+                  {!isVisualOnly && (
+                    <animateTransform
+                      attributeName="transform"
+                      type="rotate"
+                      from={`0 ${cx} ${cy}`}
+                      to={`360 ${cx} ${cy}`}
+                      dur={`${is5Hz ? 1.8 : 4.2}s`}
+                      repeatCount="indefinite"
+                    />
+                  )}
+                  <path d={monolineSweepPath} fill={`url(#${monolineSweepGradId})`} />
+                  <line
+                    x1={cx}
+                    y1={cy}
+                    x2={cx + outerR}
+                    y2={cy}
+                    stroke="rgba(241, 245, 249, 0.38)"
+                    strokeWidth="1.2"
                   />
                 </g>
-              ))}
-              <text
-                x={modeLabelPos.x}
-                y={modeLabelPos.y}
-                textAnchor="middle"
-                fill={trailColor}
-                fontSize="12"
-                fontWeight="900"
-                fontFamily="sans-serif"
-              >
-                {mode === 'exit' ? 'exit' : 'enter'}
-              </text>
-            </>
-          )}
+              </g>
 
-          {/* 5. Official YAAD App Logo (Brand Orange Location-Clock Pin) at User's Live Polar Position */}
-          <g transform={`translate(${userXY.x.toFixed(1)}, ${userXY.y.toFixed(1)})`}>
-            {!isVisualOnly && (
-              <>
-                {/* Outer Pulsing Sonar Wave Ring */}
-                <circle
-                  key={`radar-wave-1-${is5Hz ? '5hz' : internalPingBeat}`}
-                  cx="0"
-                  cy="0"
-                  r="14"
+              {/* Concentric Fence Radius Rings (Thin Semi-Transparent White Lines) */}
+              <circle
+                cx={cx}
+                cy={cy}
+                r={Math.round(centerR + (outerR - centerR) * 0.33)}
+                fill="none"
+                stroke="rgba(241, 245, 249, 0.22)"
+                strokeWidth="1"
+              />
+              <circle
+                cx={cx}
+                cy={cy}
+                r={Math.round(centerR + (outerR - centerR) * 0.67)}
+                fill="none"
+                stroke="rgba(241, 245, 249, 0.22)"
+                strokeWidth="1"
+              />
+              <line
+                x1={cx}
+                y1={cy - outerR}
+                x2={cx}
+                y2={cy + outerR}
+                stroke="rgba(241, 245, 249, 0.16)"
+                strokeWidth="1"
+              />
+              <line
+                x1={cx - outerR}
+                y1={cy}
+                x2={cx + outerR}
+                y2={cy}
+                stroke="rgba(241, 245, 249, 0.16)"
+                strokeWidth="1"
+              />
+
+              {/* Monochrome North Indicator ('N' + Crisp Outline Triangle) */}
+              <g transform={`translate(${cx}, ${cy - outerR - 20})`}>
+                <text
+                  x="0"
+                  y="0"
+                  textAnchor="middle"
+                  fill="#F1F5F9"
+                  fontSize="13"
+                  fontWeight="900"
+                  fontFamily="sans-serif"
+                >
+                  N
+                </text>
+                <polygon
+                  points="0,3 -7,16 7,16"
                   fill="none"
-                  stroke="#FF8C00"
-                  strokeWidth="1.8"
-                  opacity="0.8"
+                  stroke="#F1F5F9"
+                  strokeWidth="1.5"
+                  strokeLinejoin="round"
+                />
+              </g>
+
+              {/* Subtle Dashed Outer Boundary with Arc Gap for Radius Label */}
+              <path
+                d={boundaryArcPath}
+                fill="none"
+                stroke="rgba(241, 245, 249, 0.45)"
+                strokeWidth="1.8"
+                strokeDasharray="6 5"
+                strokeLinecap="round"
+              />
+
+              {/* Radius Label on Top-Left Arc */}
+              <g
+                transform={`translate(${radiusLabelCoords.x.toFixed(1)}, ${radiusLabelCoords.y.toFixed(
+                  1
+                )}) rotate(${radiusLabelCoords.rotateDeg})`}
+              >
+                <text
+                  x="0"
+                  y="4"
+                  textAnchor="middle"
+                  fill="#F1F5F9"
+                  fontSize="12"
+                  fontWeight="800"
+                  fontFamily="monospace, sans-serif"
+                >
+                  {radiusFormatted}
+                </text>
+              </g>
+
+              {/* Target Center Zone + Subtle White Pulsating Ring + Monochrome Target Pin Line Art */}
+              <circle
+                cx={cx}
+                cy={cy}
+                r={centerR}
+                fill="#080A0F"
+                fillOpacity="0.88"
+                stroke="rgba(241, 245, 249, 0.28)"
+                strokeWidth="1.3"
+              />
+              {!isVisualOnly && (
+                <circle
+                  cx={cx}
+                  cy={cy}
+                  r={centerR}
+                  fill="none"
+                  stroke="#F1F5F9"
+                  strokeWidth="1.4"
+                  opacity="0.7"
                 >
                   <animate
                     attributeName="r"
-                    from="12"
-                    to="30"
+                    from={String(centerR - 4)}
+                    to={String(centerR + 18)}
                     dur={`${pulseDurationSec}s`}
                     repeatCount="indefinite"
                   />
                   <animate
                     attributeName="opacity"
-                    from="0.85"
+                    from="0.7"
                     to="0"
                     dur={`${pulseDurationSec}s`}
                     repeatCount="indefinite"
                   />
                 </circle>
-
-                {/* Inner Pulsing Dashed Sonar Ring */}
-                <circle
-                  cx="0"
-                  cy="0"
-                  r="18"
-                  fill="none"
-                  stroke="#FDBA74"
-                  strokeWidth="1.3"
-                  strokeDasharray="3 4"
-                  opacity="0.7"
-                >
-                  <animate
-                    attributeName="r"
-                    from="14"
-                    to="24"
-                    dur={`${pulseDurationSec}s`}
-                    repeatCount="indefinite"
-                  />
-                </circle>
-              </>
-            )}
-
-            {/* Official YAAD Location-Clock Vector Logo (1024x1024 scaled to 32x32 centered at 0,0) */}
-            <g>
-              {!isVisualOnly && (
-                <animateTransform
-                  attributeName="transform"
-                  type="scale"
-                  values="1;1.15;1"
-                  dur={`${pulseDurationSec}s`}
-                  repeatCount="indefinite"
-                />
               )}
-              <g transform="translate(-16, -16) scale(0.03125)">
-                {/* Dark interior backdrop so clock hands remain ultra-crisp over any line/circle */}
+              {/* Monochrome Target Center Pin Line Art (#F1F5F9) */}
+              <g transform={`translate(${cx}, ${cy})`}>
                 <path
-                  fill="#041512"
-                  d="M 512 95 C 675 95, 812 225, 812 393.2 C 812 555, 662 752, 512 910 C 362 752, 212 555, 212 393.2 C 212 225, 349 95, 512 95 Z"
-                />
-                {/* Outer Teardrop Location Pin (Official YAAD #FF8C00) */}
-                <path
-                  fill="#FF8C00"
-                  fillRule="evenodd"
-                  d="M 512 51.2
-                     C 700.9 51.2, 854 204.3, 854 393.2
-                     C 854 576.0, 692.0 788.0, 545.5 956.5
-                     C 527.8 976.8, 496.2 976.8, 478.5 956.5
-                     C 332.0 788.0, 170 576.0, 170 393.2
-                     C 170 204.3, 323.1 51.2, 512 51.2 Z
-                     M 512 135.2
-                     C 369.5 135.2, 254 250.7, 254 393.2
-                     C 254 538.0, 388.0 722.0, 512 863.0
-                     C 636.0 722.0, 770 538.0, 770 393.2
-                     C 770 250.7, 654.5 135.2, 512 135.2 Z"
-                />
-                {/* Integrated Clock Hands (Official YAAD #FF8C00) */}
-                <path
-                  d="M 512 237 L 512 393.2 L 625 458.5"
-                  fill="none"
-                  stroke="#FF8C00"
-                  strokeWidth="72"
-                  strokeLinecap="round"
+                  d="M 0 -10 C 4.5 -10, 8 -6.5, 8 -2 C 8 3.2, 0 11, 0 11 C 0 11, -8 3.2, -8 -2 C -8 -6.5, -4.5 -10, 0 -10 Z"
+                  fill="#080A0F"
+                  stroke="#F1F5F9"
+                  strokeWidth="1.75"
                   strokeLinejoin="round"
                 />
+                <circle
+                  cx="0"
+                  cy="-2.2"
+                  r="2.6"
+                  fill="none"
+                  stroke="#F1F5F9"
+                  strokeWidth="1.6"
+                />
               </g>
-            </g>
-          </g>
+              <text
+                x={cx}
+                y={cy - centerR - 7}
+                textAnchor="middle"
+                fill="#F1F5F9"
+                fontSize="11.5"
+                fontWeight="700"
+              >
+                {locationTitle.length > 20 ? `${locationTitle.slice(0, 20)}…` : locationTitle}
+              </text>
+
+              {/* Crisp Monochrome Movement Trajectory Path + Directional Chevrons */}
+              {pathD && (
+                <>
+                  <path
+                    d={pathD}
+                    fill="none"
+                    stroke="#F1F5F9"
+                    strokeWidth="2.2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeDasharray="2 7"
+                    opacity="0.92"
+                  />
+                  {chevrons.map((ch, idx) => (
+                    <g
+                      key={`chev-mono-${idx}`}
+                      transform={`translate(${ch.x.toFixed(1)}, ${ch.y.toFixed(
+                        1
+                      )}) rotate(${ch.angleDeg.toFixed(1)})`}
+                    >
+                      <polyline
+                        points="-5,-4.5 4,0 -5,4.5"
+                        fill="none"
+                        stroke="#F1F5F9"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </g>
+                  ))}
+                  <text
+                    x={modeLabelPos.x}
+                    y={modeLabelPos.y}
+                    textAnchor="middle"
+                    fill="#94A3B8"
+                    fontSize="11.5"
+                    fontWeight="800"
+                    fontFamily="sans-serif"
+                  >
+                    {mode === 'exit' ? 'exit' : 'enter'}
+                  </text>
+                </>
+              )}
+
+              {/* Monochrome White Line-Art Live User Pin + Translucent White Pulse */}
+              <g transform={`translate(${userXY.x.toFixed(1)}, ${userXY.y.toFixed(1)})`}>
+                {!isVisualOnly && (
+                  <>
+                    <circle
+                      key={`mono-wave-1-${is5Hz ? '5hz' : internalPingBeat}`}
+                      cx="0"
+                      cy="0"
+                      r="12"
+                      fill="none"
+                      stroke="#F1F5F9"
+                      strokeWidth="1.5"
+                      opacity="0.75"
+                    >
+                      <animate
+                        attributeName="r"
+                        from="10"
+                        to="28"
+                        dur={`${pulseDurationSec}s`}
+                        repeatCount="indefinite"
+                      />
+                      <animate
+                        attributeName="opacity"
+                        from="0.75"
+                        to="0"
+                        dur={`${pulseDurationSec}s`}
+                        repeatCount="indefinite"
+                      />
+                    </circle>
+                    <circle
+                      cx="0"
+                      cy="0"
+                      r="16"
+                      fill="none"
+                      stroke="rgba(241, 245, 249, 0.35)"
+                      strokeWidth="1.1"
+                      strokeDasharray="3 4"
+                    >
+                      <animate
+                        attributeName="r"
+                        from="12"
+                        to="22"
+                        dur={`${pulseDurationSec}s`}
+                        repeatCount="indefinite"
+                      />
+                    </circle>
+                  </>
+                )}
+
+                <g>
+                  {!isVisualOnly && (
+                    <animateTransform
+                      attributeName="transform"
+                      type="scale"
+                      values="1;1.12;1"
+                      dur={`${pulseDurationSec}s`}
+                      repeatCount="indefinite"
+                    />
+                  )}
+                  <g transform="translate(-15, -15) scale(0.0293)">
+                    <path
+                      fill="#080A0F"
+                      stroke="#F1F5F9"
+                      strokeWidth="60"
+                      strokeLinejoin="round"
+                      d="M 512 72
+                         C 690 72, 834 216, 834 394
+                         C 834 568, 680 770, 540 932
+                         C 525 949, 499 949, 484 932
+                         C 344 770, 190 568, 190 394
+                         C 190 216, 334 72, 512 72 Z"
+                    />
+                    <path
+                      d="M 512 242 L 512 394 L 622 456"
+                      fill="none"
+                      stroke="#F1F5F9"
+                      strokeWidth="68"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </g>
+                </g>
+              </g>
+            </>
+          ) : (
+            <>
+              {/* Dark Radar Interior Fill directly inside the Green Boundary Circle */}
+              <circle
+                cx={cx}
+                cy={cy}
+                r={outerR}
+                fill="#020806"
+              />
+
+              {/* Subtle Polar Range Guide Rings & Crosshairs */}
+              <circle
+                cx={cx}
+                cy={cy}
+                r={Math.round((outerR + centerR) * 0.52)}
+                fill="none"
+                stroke="rgba(16, 185, 129, 0.14)"
+                strokeWidth="1"
+                strokeDasharray="3 5"
+              />
+              <line
+                x1={cx}
+                y1={cy - outerR}
+                x2={cx}
+                y2={cy + outerR}
+                stroke="rgba(16, 185, 129, 0.1)"
+                strokeWidth="1"
+              />
+              <line
+                x1={cx - outerR}
+                y1={cy}
+                x2={cx + outerR}
+                y2={cy}
+                stroke="rgba(16, 185, 129, 0.1)"
+                strokeWidth="1"
+              />
+
+              {/* 1. North Indicator ('N' + Red Triangle ▲ directly above the green boundary circle) */}
+              <g transform={`translate(${cx}, ${cy - outerR - 20})`}>
+                <text
+                  x="0"
+                  y="0"
+                  textAnchor="middle"
+                  fill="#EF4444"
+                  fontSize="13"
+                  fontWeight="900"
+                  fontFamily="sans-serif"
+                >
+                  N
+                </text>
+                <polygon points="0,3 -8,17 8,17" fill="#EF4444" stroke="#B91C1C" strokeWidth="0.9" />
+              </g>
+
+              {/* 2. Outer Green Geofence Boundary Circle with Arc Gap for Radius Label */}
+              <path
+                d={boundaryArcPath}
+                fill="none"
+                stroke="#22C55E"
+                strokeWidth="2.8"
+                strokeLinecap="round"
+              />
+
+              {/* Radius Label on Top-Left Arc (e.g. "5000 متر") */}
+              <g
+                transform={`translate(${radiusLabelCoords.x.toFixed(1)}, ${radiusLabelCoords.y.toFixed(
+                  1
+                )}) rotate(${radiusLabelCoords.rotateDeg})`}
+              >
+                <text
+                  x="0"
+                  y="4"
+                  textAnchor="middle"
+                  fill="#4ADE80"
+                  fontSize="12.5"
+                  fontWeight="900"
+                  fontFamily="monospace, sans-serif"
+                >
+                  {radiusFormatted}
+                </text>
+              </g>
+
+              {/* 3. Central 5% Target Zone (Filled Teal/Cyan Circle with Bright Green Border + Target Name) */}
+              <circle
+                cx={cx}
+                cy={cy}
+                r={centerR}
+                fill="rgba(20, 184, 166, 0.82)"
+                stroke="#22C55E"
+                strokeWidth="2.8"
+              />
+              <text
+                x={cx}
+                y={cy - centerR - 7}
+                textAnchor="middle"
+                fill="#C084FC"
+                fontSize="11.5"
+                fontWeight="800"
+              >
+                {locationTitle.length > 20 ? `${locationTitle.slice(0, 20)}…` : locationTitle}
+              </text>
+
+              {/* 4. Live Dotted Trajectory Path + Directional Chevrons */}
+              {pathD && (
+                <>
+                  <path
+                    d={pathD}
+                    fill="none"
+                    stroke={trailColor}
+                    strokeWidth="3.2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeDasharray="1 8"
+                  />
+                  {chevrons.map((ch, idx) => (
+                    <g
+                      key={`chev-${idx}`}
+                      transform={`translate(${ch.x.toFixed(1)}, ${ch.y.toFixed(
+                        1
+                      )}) rotate(${ch.angleDeg.toFixed(1)})`}
+                    >
+                      <polyline
+                        points="-5,-4.5 4,0 -5,4.5"
+                        fill="none"
+                        stroke={trailColor}
+                        strokeWidth="2.2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </g>
+                  ))}
+                  <text
+                    x={modeLabelPos.x}
+                    y={modeLabelPos.y}
+                    textAnchor="middle"
+                    fill={trailColor}
+                    fontSize="12"
+                    fontWeight="900"
+                    fontFamily="sans-serif"
+                  >
+                    {mode === 'exit' ? 'exit' : 'enter'}
+                  </text>
+                </>
+              )}
+
+              {/* 5. Official YAAD App Logo (Brand Orange Location-Clock Pin) at User's Live Polar Position */}
+              <g transform={`translate(${userXY.x.toFixed(1)}, ${userXY.y.toFixed(1)})`}>
+                {!isVisualOnly && (
+                  <>
+                    {/* Outer Pulsing Sonar Wave Ring */}
+                    <circle
+                      key={`radar-wave-1-${is5Hz ? '5hz' : internalPingBeat}`}
+                      cx="0"
+                      cy="0"
+                      r="14"
+                      fill="none"
+                      stroke="#FF8C00"
+                      strokeWidth="1.8"
+                      opacity="0.8"
+                    >
+                      <animate
+                        attributeName="r"
+                        from="12"
+                        to="30"
+                        dur={`${pulseDurationSec}s`}
+                        repeatCount="indefinite"
+                      />
+                      <animate
+                        attributeName="opacity"
+                        from="0.85"
+                        to="0"
+                        dur={`${pulseDurationSec}s`}
+                        repeatCount="indefinite"
+                      />
+                    </circle>
+
+                    {/* Inner Pulsing Dashed Sonar Ring */}
+                    <circle
+                      cx="0"
+                      cy="0"
+                      r="18"
+                      fill="none"
+                      stroke="#FDBA74"
+                      strokeWidth="1.3"
+                      strokeDasharray="3 4"
+                      opacity="0.7"
+                    >
+                      <animate
+                        attributeName="r"
+                        from="14"
+                        to="24"
+                        dur={`${pulseDurationSec}s`}
+                        repeatCount="indefinite"
+                      />
+                    </circle>
+                  </>
+                )}
+
+                {/* Official YAAD Location-Clock Vector Logo (1024x1024 scaled to 32x32 centered at 0,0) */}
+                <g>
+                  {!isVisualOnly && (
+                    <animateTransform
+                      attributeName="transform"
+                      type="scale"
+                      values="1;1.15;1"
+                      dur={`${pulseDurationSec}s`}
+                      repeatCount="indefinite"
+                    />
+                  )}
+                  <g transform="translate(-16, -16) scale(0.03125)">
+                    {/* Dark interior backdrop so clock hands remain ultra-crisp over any line/circle */}
+                    <path
+                      fill="#041512"
+                      d="M 512 95 C 675 95, 812 225, 812 393.2 C 812 555, 662 752, 512 910 C 362 752, 212 555, 212 393.2 C 212 225, 349 95, 512 95 Z"
+                    />
+                    {/* Outer Teardrop Location Pin (Official YAAD #FF8C00) */}
+                    <path
+                      fill="#FF8C00"
+                      fillRule="evenodd"
+                      d="M 512 51.2
+                         C 700.9 51.2, 854 204.3, 854 393.2
+                         C 854 576.0, 692.0 788.0, 545.5 956.5
+                         C 527.8 976.8, 496.2 976.8, 478.5 956.5
+                         C 332.0 788.0, 170 576.0, 170 393.2
+                         C 170 204.3, 323.1 51.2, 512 51.2 Z
+                         M 512 135.2
+                         C 369.5 135.2, 254 250.7, 254 393.2
+                         C 254 538.0, 388.0 722.0, 512 863.0
+                         C 636.0 722.0, 770 538.0, 770 393.2
+                         C 770 250.7, 654.5 135.2, 512 135.2 Z"
+                    />
+                    {/* Integrated Clock Hands (Official YAAD #FF8C00) */}
+                    <path
+                      d="M 512 237 L 512 393.2 L 625 458.5"
+                      fill="none"
+                      stroke="#FF8C00"
+                      strokeWidth="72"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </g>
+                </g>
+              </g>
+            </>
+          )}
         </svg>
       </div>
     </div>

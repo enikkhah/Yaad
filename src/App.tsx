@@ -956,7 +956,8 @@ export default function App() {
     if (
       settings.theme === 'dark-gold' ||
       settings.theme === 'dark-slate' ||
-      settings.theme === 'midnight_blue_silver'
+      settings.theme === 'midnight_blue_silver' ||
+      settings.theme === 'monoline_carbon'
     ) {
       return true;
     }
@@ -970,6 +971,55 @@ export default function App() {
         document.documentElement.classList.add('dark');
       } else {
         document.documentElement.classList.remove('dark');
+      }
+
+      const barPalette = (() => {
+        if (settings.theme === 'monoline_carbon') {
+          return { status: '#080A0F', nav: '#080A0F', lightIcons: true };
+        }
+        if (settings.theme === 'midnight_blue_silver') {
+          return { status: '#101722', nav: '#101722', lightIcons: true };
+        }
+        if (settings.theme === 'dark-slate') {
+          return { status: '#0A1628', nav: '#0A1628', lightIcons: true };
+        }
+        if (settings.theme === 'dark-gold') {
+          return { status: '#07070D', nav: '#07070D', lightIcons: true };
+        }
+        if (settings.theme === 'sketch-contrast') {
+          return { status: '#1D1322', nav: '#1D1322', lightIcons: true };
+        }
+        if (settings.theme === 'jade_warm_light') {
+          return { status: '#F7F6F0', nav: '#FFFFFF', lightIcons: false };
+        }
+        if (settings.theme === 'light-clean') {
+          return { status: '#FAFAF9', nav: '#FFFFFF', lightIcons: false };
+        }
+        return isDarkMode
+          ? { status: '#14171A', nav: '#14171A', lightIcons: true }
+          : { status: '#F3F5F7', nav: '#FFFFFF', lightIcons: false };
+      })();
+
+      document.documentElement.style.backgroundColor = barPalette.status;
+      document.body.style.backgroundColor = barPalette.status;
+
+      const metaThemeColor = document.querySelector('meta[name="theme-color"]');
+      if (metaThemeColor) {
+        metaThemeColor.setAttribute('content', barPalette.status);
+      }
+
+      try {
+        (window as unknown as {
+          YaadSystemBarsBridge?: {
+            setSystemBars?: (statusHex: string, navHex: string, lightIcons: boolean) => void;
+          };
+        }).YaadSystemBarsBridge?.setSystemBars?.(
+          barPalette.status,
+          barPalette.nav,
+          barPalette.lightIcons
+        );
+      } catch {
+        // Ignore on web or older Android builds
       }
     }
   }, [isDarkMode, settings.theme]);
@@ -4696,6 +4746,8 @@ export default function App() {
         return 'bg-[#F7F6F0] text-[#202A29] selection:bg-[#168779] selection:text-white';
       case 'midnight_blue_silver':
         return 'bg-[#101722] text-[#F0F3F7] selection:bg-[#9CBCE0] selection:text-[#101722]';
+      case 'monoline_carbon':
+        return 'bg-[#080A0F] text-[#F1F5F9] selection:bg-[#F1F5F9] selection:text-[#080A0F]';
       default:
         return 'bg-[#07070D] text-[#F3F4F8] selection:bg-indigo-500 selection:text-white';
     }
@@ -4755,7 +4807,9 @@ export default function App() {
 
       {/* Top Navigation Bar */}
       <header className={`sticky top-0 z-30 border-b transition-colors duration-200 ${
-        settings.theme === 'jade_warm_light'
+        settings.theme === 'monoline_carbon'
+          ? 'bg-[#11161F]/95 border-[#1E293B] text-[#F1F5F9]'
+          : settings.theme === 'jade_warm_light'
           ? 'bg-[#F7F6F0]/95 border-[#DDE1DA] text-[#202A29] shadow-xs'
           : settings.theme === 'sketch-contrast'
           ? 'bg-[#231629]/95 border-[#523360] text-[#FDF2F8] shadow-md'
@@ -4785,19 +4839,57 @@ export default function App() {
                 });
               }}
               className={`min-h-[48px] min-w-[48px] w-12 h-12 rounded-2xl border flex items-center justify-center flex-shrink-0 group cursor-pointer active:scale-95 transition-all duration-200 shadow-md overflow-hidden ${
-                isLogoMenuOpen
+                settings.theme === 'monoline_carbon'
+                  ? isLogoMenuOpen
+                    ? 'bg-[#11161F] border-[#F1F5F9] shadow-none'
+                    : 'bg-[#080A0F] border-[#1E293B] hover:border-[#334155] shadow-none'
+                  : isLogoMenuOpen
                   ? 'bg-stone-900 border-[#FF8C00] ring-1 ring-[#FF8C00]/50 shadow-[#FF8C00]/20'
                   : 'bg-stone-950 border-stone-700/90 hover:border-[#FF8C00]/80 shadow-[#FF8C00]/10'
               }`}
               title={isEn ? 'App Info & Support' : 'اطلاعات برنامه و پشتیبانی'}
               aria-label={isEn ? 'App Info & Support' : 'اطلاعات برنامه و پشتیبانی'}
             >
-              <img
-                src={appIcon}
-                alt="YAAD"
-                className="w-full h-full object-contain rounded-xl transition-transform duration-200 group-hover:scale-105"
-                draggable={false}
-              />
+              {settings.theme === 'monoline_carbon' ? (
+                <svg
+                  viewBox="0 0 1024 1024"
+                  className="w-8 h-8 transition-transform duration-200 group-hover:scale-105"
+                  fill="none"
+                  data-monoline-exempt="true"
+                  aria-hidden="true"
+                >
+                  <path
+                    fill="#FFB020"
+                    fillRule="evenodd"
+                    d="M 512 51.2
+                       C 700.9 51.2, 854 204.3, 854 393.2
+                       C 854 576.0, 692.0 788.0, 545.5 956.5
+                       C 527.8 976.8, 496.2 976.8, 478.5 956.5
+                       C 332.0 788.0, 170 576.0, 170 393.2
+                       C 170 204.3, 323.1 51.2, 512 51.2 Z
+                       M 512 135.2
+                       C 369.5 135.2, 254 250.7, 254 393.2
+                       C 254 538.0, 388.0 722.0, 512 863.0
+                       C 636.0 722.0, 770 538.0, 770 393.2
+                       C 770 250.7, 654.5 135.2, 512 135.2 Z"
+                  />
+                  <path
+                    d="M 512 237 L 512 393.2 L 625 458.5"
+                    fill="none"
+                    stroke="#FFB020"
+                    strokeWidth="72"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              ) : (
+                <img
+                  src={appIcon}
+                  alt="YAAD"
+                  className="w-full h-full object-contain rounded-xl transition-transform duration-200 group-hover:scale-105"
+                  draggable={false}
+                />
+              )}
             </button>
 
             {/* Minimal App Info, Privacy, About & Support Dropdown Menu */}
@@ -4811,7 +4903,27 @@ export default function App() {
                 {/* 1. App Version */}
                 <div className="flex items-center justify-between px-2.5 py-2 rounded-xl bg-stone-950/80 border border-stone-800/80">
                   <div className="flex items-center gap-2">
-                    <img src={appIcon} alt="YAAD" className="w-5 h-5 rounded-md object-cover" />
+                    {settings.theme === 'monoline_carbon' ? (
+                      <svg viewBox="0 0 1024 1024" className="w-5 h-5 shrink-0" fill="none" aria-hidden="true">
+                        <path
+                          d="M 512 96 C 680 96, 816 232, 816 400 C 816 565, 670 760, 512 928 C 354 760, 208 565, 208 400 C 208 232, 344 96, 512 96 Z"
+                          stroke="#F1F5F9"
+                          strokeWidth="64"
+                          strokeLinejoin="round"
+                          fill="none"
+                        />
+                        <path
+                          d="M 512 248 L 512 400 L 620 462"
+                          stroke="#F1F5F9"
+                          strokeWidth="64"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          fill="none"
+                        />
+                      </svg>
+                    ) : (
+                      <img src={appIcon} alt="YAAD" className="w-5 h-5 rounded-md object-cover" />
+                    )}
                     <span className="text-xs font-bold text-stone-200">
                       {isEn ? 'App Version' : 'ورژن اپ'}
                     </span>
@@ -4960,7 +5072,9 @@ export default function App() {
 
             <div className="flex flex-col">
               <div className="flex items-center gap-1.5">
-                <span className="font-black text-sm sm:text-base tracking-tight text-indigo-400">
+                <span className={`font-black text-sm sm:text-base tracking-tight ${
+                  settings.theme === 'monoline_carbon' ? 'text-[#F1F5F9]' : 'text-indigo-400'
+                }`}>
                   {isEn ? 'YAAD' : 'یاد'}
                 </span>
               </div>
@@ -5949,7 +6063,7 @@ export default function App() {
             )}
           </AnimatePresence>
 
-          {/* Circular FAB (+) — Always Brand Orange (#FF8C00) across ALL themes */}
+          {/* Circular FAB (+) — Always Brand Orange (#FF8C00), or Selective Brand Amber (#FFB020) in Monoline Carbon */}
           <button
             ref={fabBtnRef}
             id="fab-create-btn"
@@ -5960,13 +6074,23 @@ export default function App() {
               resetFabPosition();
               setIsCreateChoiceOpen(!isCreateChoiceOpen);
             }}
-            className={`relative fab-add-btn rounded-full flex items-center justify-center shadow-lg hover:scale-105 active:scale-95 transition-all duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)] border flex-shrink-0 cursor-pointer bg-[#FF8C00] hover:bg-[#FF9E1F] text-white border-[#FF8C00] shadow-[#FF8C00]/45 select-none ${
+            className={`relative fab-add-btn rounded-full flex items-center justify-center shadow-lg hover:scale-105 active:scale-95 transition-all duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)] border flex-shrink-0 cursor-pointer select-none ${
+              settings.theme === 'monoline_carbon'
+                ? 'bg-[#FFB020] hover:bg-[#FFB838] text-[#080A0F] border-[#FFB020] shadow-none'
+                : 'bg-[#FF8C00] hover:bg-[#FF9E1F] text-white border-[#FF8C00] shadow-[#FF8C00]/45'
+            } ${
               isCreateChoiceOpen ? 'rotate-45' : 'rotate-0'
             }`}
             title={isEn ? 'Add New' : 'ثبت جدید'}
             aria-label={isEn ? 'Add New' : 'ثبت جدید'}
           >
-            <Plus style={{ width: '30px', height: '30px' }} className="w-7 h-7 stroke-[3] text-white transition-transform duration-300" />
+            <Plus
+              data-monoline-exempt={settings.theme === 'monoline_carbon' ? 'true' : undefined}
+              style={{ width: '30px', height: '30px' }}
+              className={`w-7 h-7 stroke-[3] transition-transform duration-300 ${
+                settings.theme === 'monoline_carbon' ? 'text-[#080A0F]' : 'text-white'
+              }`}
+            />
           </button>
         </div>
       </div>
@@ -5974,7 +6098,9 @@ export default function App() {
       {/* FIXED BOTTOM NAVIGATION BAR (هایلایت مینیمال فقط با تغییر رنگ متن و آیکون متناسب با تم بدون کادر و پس‌زمینه) */}
       <nav 
         className={`fixed bottom-0 left-0 right-0 z-40 border-t transition-colors duration-200 pb-safe ${
-          settings.theme === 'jade_warm_light'
+          settings.theme === 'monoline_carbon'
+            ? 'bg-[#11161F]/95 border-[#1E293B] text-[#F1F5F9]'
+            : settings.theme === 'jade_warm_light'
             ? 'bg-[#FFFFFF]/95 border-[#DDE1DA] text-[#202A29] shadow-sm'
             : settings.theme === 'sketch-contrast'
             ? 'bg-[#231629]/95 border-[#523360] text-[#FDF2F8] shadow-xl'
@@ -6286,6 +6412,7 @@ export default function App() {
         alerts={activeGeofenceAlerts}
         userPosition={currentUserPosition}
         language={settings.language}
+        theme={settings.theme}
         onMinimizedChange={setIsGeofenceModalMinimized}
         onGotIt={(targetId, locTitle) => {
           const idToStop = targetId || activeGeofenceAlert?.targetId;

@@ -579,6 +579,7 @@ Myket: https://myket.ir/app/com.yaad.reminder`;
     { id: 'sketch-contrast', name: isFa ? 'رز صورتی و یاسی' : 'Velvet Rose & Lilac', preview: 'bg-gradient-to-tr from-[#1D1322] via-[#831843] to-[#F472B6] border-[#EC4899]' },
     { id: 'jade_warm_light', name: isFa ? 'سبز یشمی و سفید گرم' : 'Jade Green & Warm White', preview: 'bg-[#168779] border-[#DDE1DA]' },
     { id: 'midnight_blue_silver', name: isFa ? 'آبی نیمه‌شب و نقره‌ای' : 'Midnight Blue & Silver', preview: 'bg-[#101722] border-[#9CBCE0]' },
+    { id: 'monoline_carbon', name: isFa ? 'کربن خطی' : 'Monoline Carbon', preview: 'bg-[#080A0F] border-[#F1F5F9]' },
   ];
 
   return (
@@ -604,13 +605,37 @@ Myket: https://myket.ir/app/com.yaad.reminder`;
         {/* Header */}
         <div className="px-2.5 sm:px-5 py-3.5 border-b border-stone-800 flex items-center justify-between bg-stone-900/90">
           <div className="flex items-center gap-2.5 sm:gap-3">
-            <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl overflow-hidden border border-[#FF8C00]/35 flex-shrink-0 bg-stone-950 shadow-sm">
-              <img
-                src={`${appIcon}${appIcon.includes('?') ? '&' : '?'}v=ff8c00`}
-                alt="YAAD"
-                className="w-full h-full object-contain rounded-[10px]"
-                draggable={false}
-              />
+            <div className={`w-8 h-8 sm:w-9 sm:h-9 rounded-xl overflow-hidden border flex-shrink-0 shadow-sm flex items-center justify-center ${
+              settings.theme === 'monoline_carbon'
+                ? 'border-[#1E293B] bg-[#080A0F]'
+                : 'border-[#FF8C00]/35 bg-stone-950'
+            }`}>
+              {settings.theme === 'monoline_carbon' ? (
+                <svg viewBox="0 0 1024 1024" className="w-6 h-6" fill="none" aria-hidden="true">
+                  <path
+                    d="M 512 96 C 680 96, 816 232, 816 400 C 816 565, 670 760, 512 928 C 354 760, 208 565, 208 400 C 208 232, 344 96, 512 96 Z"
+                    stroke="#F1F5F9"
+                    strokeWidth="64"
+                    strokeLinejoin="round"
+                    fill="none"
+                  />
+                  <path
+                    d="M 512 248 L 512 400 L 620 462"
+                    stroke="#F1F5F9"
+                    strokeWidth="64"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    fill="none"
+                  />
+                </svg>
+              ) : (
+                <img
+                  src={`${appIcon}${appIcon.includes('?') ? '&' : '?'}v=ff8c00`}
+                  alt="YAAD"
+                  className="w-full h-full object-contain rounded-[10px]"
+                  draggable={false}
+                />
+              )}
             </div>
             <h3 className="font-black text-base sm:text-lg text-white">
               {settings.language === 'en' ? 'YAAD Settings' : 'تنظیمات YAAD'}
@@ -2830,7 +2855,27 @@ Myket: https://myket.ir/app/com.yaad.reminder`;
               {/* Row 1: App Version */}
               <div className="flex items-center justify-between pb-2.5 border-b border-stone-800/80">
                 <div className="flex items-center gap-2">
-                  <img src={`${appIcon}${appIcon.includes('?') ? '&' : '?'}v=ff8c00`} alt="YAAD" className="w-5 h-5 rounded-md object-cover" />
+                  {settings.theme === 'monoline_carbon' ? (
+                    <svg viewBox="0 0 1024 1024" className="w-5 h-5 shrink-0" fill="none" aria-hidden="true">
+                      <path
+                        d="M 512 96 C 680 96, 816 232, 816 400 C 816 565, 670 760, 512 928 C 354 760, 208 565, 208 400 C 208 232, 344 96, 512 96 Z"
+                        stroke="#F1F5F9"
+                        strokeWidth="64"
+                        strokeLinejoin="round"
+                        fill="none"
+                      />
+                      <path
+                        d="M 512 248 L 512 400 L 620 462"
+                        stroke="#F1F5F9"
+                        strokeWidth="64"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        fill="none"
+                      />
+                    </svg>
+                  ) : (
+                    <img src={`${appIcon}${appIcon.includes('?') ? '&' : '?'}v=ff8c00`} alt="YAAD" className="w-5 h-5 rounded-md object-cover" />
+                  )}
                   <span className="text-xs font-bold text-stone-300">
                     {isFa ? 'ورژن اپ' : 'App Version'}
                   </span>

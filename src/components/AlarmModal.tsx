@@ -161,6 +161,20 @@ function getAlarmCardPalette(theme: AppTheme = 'dark-gold'): CardThemePalette {
         editBtn: 'bg-zinc-900 hover:bg-zinc-800 text-white border-dashed border-white/70',
         progressFill: 'bg-[#FF8C00]',
       };
+    case 'monoline_carbon':
+      return {
+        cardBg: 'bg-[#11161F]',
+        cardBorder: 'border-[#1E293B]',
+        titleText: 'text-[#F1F5F9]',
+        bodyText: 'text-[#F1F5F9]',
+        mutedText: 'text-[#94A3B8]',
+        accentText: 'text-[#F1F5F9]',
+        accentBg: 'bg-[#080A0F] border-[#1E293B]',
+        doneBtn: 'btn-brand-submit bg-[#F1F5F9] hover:bg-white text-[#080A0F]',
+        secondaryBtn: 'bg-[#080A0F] hover:bg-[#1E293B] text-[#F1F5F9] border-[#1E293B]',
+        editBtn: 'bg-[#080A0F] hover:bg-[#1E293B] text-[#F1F5F9] border-[#334155]',
+        progressFill: 'bg-[#F1F5F9]',
+      };
     case 'dark-gold':
     default:
       return {
@@ -193,6 +207,7 @@ export const AlarmModal: React.FC<AlarmModalProps> = ({
   onMinimizedChange,
 }) => {
   const isEn = settings?.language === 'en';
+  const isMonolineCarbon = settings?.theme === 'monoline_carbon';
   const [secondsLeft, setSecondsLeft] = useState<number>(60);
   const [isAudioMuted, setIsAudioMuted] = useState<boolean>(false);
   const [isMinimized, setIsMinimized] = useState<boolean>(false);
@@ -473,7 +488,11 @@ export const AlarmModal: React.FC<AlarmModalProps> = ({
                   e.stopPropagation();
                   handleDismiss();
                 }}
-                className="absolute -top-1 -left-1 z-20 w-6 h-6 rounded-full bg-rose-600 hover:bg-rose-500 border-2 border-[#FF8C00] text-white flex items-center justify-center shadow-lg cursor-pointer active:scale-90"
+                className={`absolute -top-1 -left-1 z-20 w-6 h-6 rounded-full flex items-center justify-center shadow-lg cursor-pointer active:scale-90 ${
+                  isMonolineCarbon
+                    ? 'bg-[#11161F] hover:bg-[#1E293B] border border-[#F1F5F9] text-[#F1F5F9]'
+                    : 'bg-rose-600 hover:bg-rose-500 border-2 border-[#FF8C00] text-white'
+                }`}
                 title={isEn ? 'Close completely' : 'بستن کامل'}
                 aria-label={isEn ? 'Close completely' : 'بستن کامل'}
               >
@@ -487,21 +506,53 @@ export const AlarmModal: React.FC<AlarmModalProps> = ({
                   if (wasDraggedRef.current) return;
                   handleRestoreMinimized();
                 }}
-                className="w-[74px] h-[78px] rounded-[24px] border-2 border-[#FF8C00] bg-gradient-to-b from-[#1F2442]/95 via-[#14172C]/95 to-[#0C0E1C]/95 backdrop-blur-md shadow-[0_10px_28px_rgba(0,0,0,0.75),0_0_20px_rgba(255,140,0,0.4)] flex flex-col items-center justify-between py-2 px-1.5 cursor-pointer hover:border-amber-400 transition-colors"
+                className={`w-[74px] h-[78px] backdrop-blur-md flex flex-col items-center justify-between py-2 px-1.5 cursor-pointer transition-colors ${
+                  isMonolineCarbon
+                    ? 'rounded-2xl border border-[#334155] bg-[#11161F]/95 shadow-[0_10px_28px_rgba(0,0,0,0.8)] hover:border-[#F1F5F9]'
+                    : 'rounded-[24px] border-2 border-[#FF8C00] bg-gradient-to-b from-[#1F2442]/95 via-[#14172C]/95 to-[#0C0E1C]/95 shadow-[0_10px_28px_rgba(0,0,0,0.75),0_0_20px_rgba(255,140,0,0.4)] hover:border-amber-400'
+                }`}
                 title={isEn ? 'Tap to reopen full-screen alert' : 'برای باز کردن اعلان تمام‌صفحه ضربه بزنید'}
               >
               <div className="relative flex items-center justify-center">
-                <span className="absolute -inset-1 rounded-full bg-[#FF8C00]/25 animate-ping" />
-                <img
-                  src={appIcon}
-                  alt="YAAD"
-                  className="relative w-9 h-9 rounded-xl object-contain"
-                  draggable={false}
+                <span
+                  className={`absolute -inset-1 rounded-full animate-ping ${
+                    isMonolineCarbon ? 'bg-[#F1F5F9]/20' : 'bg-[#FF8C00]/25'
+                  }`}
                 />
+                {isMonolineCarbon ? (
+                  <svg viewBox="0 0 1024 1024" className="relative w-8 h-8" fill="none" aria-hidden="true">
+                    <path
+                      d="M 512 96 C 680 96, 816 232, 816 400 C 816 565, 670 760, 512 928 C 354 760, 208 565, 208 400 C 208 232, 344 96, 512 96 Z"
+                      stroke="#F1F5F9"
+                      strokeWidth="64"
+                      strokeLinejoin="round"
+                      fill="none"
+                    />
+                    <path
+                      d="M 512 248 L 512 400 L 620 462"
+                      stroke="#F1F5F9"
+                      strokeWidth="64"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      fill="none"
+                    />
+                  </svg>
+                ) : (
+                  <img
+                    src={appIcon}
+                    alt="YAAD"
+                    className="relative w-9 h-9 rounded-xl object-contain"
+                    draggable={false}
+                  />
+                )}
               </div>
 
               <span
-                className="w-full rounded-lg bg-[#FF8C00]/25 border border-[#FF8C00]/60 px-1 py-0.5 text-[10px] font-black text-amber-200 truncate text-center leading-tight"
+                className={`w-full rounded-lg border px-1 py-0.5 text-[10px] font-black truncate text-center leading-tight ${
+                  isMonolineCarbon
+                    ? 'bg-[#080A0F] border-[#1E293B] text-[#F1F5F9]'
+                    : 'bg-[#FF8C00]/25 border-[#FF8C00]/60 text-amber-200'
+                }`}
                 dir={isEn ? 'ltr' : 'rtl'}
               >
                 {isBundledMode
@@ -635,12 +686,32 @@ export const AlarmModal: React.FC<AlarmModalProps> = ({
                 <>
                   <div className="flex items-center justify-between gap-3 px-3 py-2 rounded-2xl bg-stone-950/60 border border-stone-800">
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <img
-                        src={appIcon}
-                        alt="YAAD"
-                        className="w-10 h-10 object-contain rounded-xl shrink-0"
-                        draggable={false}
-                      />
+                      {isMonolineCarbon ? (
+                        <svg viewBox="0 0 1024 1024" className="w-9 h-9 shrink-0" fill="none" aria-hidden="true">
+                          <path
+                            d="M 512 96 C 680 96, 816 232, 816 400 C 816 565, 670 760, 512 928 C 354 760, 208 565, 208 400 C 208 232, 344 96, 512 96 Z"
+                            stroke="#F1F5F9"
+                            strokeWidth="64"
+                            strokeLinejoin="round"
+                            fill="none"
+                          />
+                          <path
+                            d="M 512 248 L 512 400 L 620 462"
+                            stroke="#F1F5F9"
+                            strokeWidth="64"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            fill="none"
+                          />
+                        </svg>
+                      ) : (
+                        <img
+                          src={appIcon}
+                          alt="YAAD"
+                          className="w-10 h-10 object-contain rounded-xl shrink-0"
+                          draggable={false}
+                        />
+                      )}
                       <div className="min-w-0">
                         <p className={`text-xs sm:text-sm font-black truncate ${palette.titleText}`}>
                           {isEn
@@ -859,14 +930,40 @@ export const AlarmModal: React.FC<AlarmModalProps> = ({
                   {/* Centered Pulsing App Emblem */}
                   <div className="flex flex-col items-center justify-center pt-1 pb-1">
                     {isGeofenceAlarm ? (
-                      <div className="relative w-20 h-20 rounded-3xl border-2 border-emerald-400/80 bg-[#073831] flex items-center justify-center shrink-0 overflow-visible shadow-xl shadow-emerald-950/90">
-                        <span className="animate-ping absolute inline-flex h-full w-full rounded-3xl opacity-30 bg-emerald-400" />
-                        <img
-                          src={appIcon}
-                          alt="YAAD"
-                          className="relative z-10 w-16 h-16 object-contain rounded-2xl"
-                          draggable={false}
-                        />
+                      <div className={`relative w-20 h-20 rounded-3xl border flex items-center justify-center shrink-0 overflow-visible shadow-xl ${
+                        isMonolineCarbon
+                          ? 'border-[#1E293B] bg-[#080A0F]'
+                          : 'border-2 border-emerald-400/80 bg-[#073831] shadow-emerald-950/90'
+                      }`}>
+                        <span className={`animate-ping absolute inline-flex h-full w-full rounded-3xl opacity-25 ${
+                          isMonolineCarbon ? 'bg-[#F1F5F9]' : 'bg-emerald-400'
+                        }`} />
+                        {isMonolineCarbon ? (
+                          <svg viewBox="0 0 1024 1024" className="relative z-10 w-12 h-12" fill="none" aria-hidden="true">
+                            <path
+                              d="M 512 96 C 680 96, 816 232, 816 400 C 816 565, 670 760, 512 928 C 354 760, 208 565, 208 400 C 208 232, 344 96, 512 96 Z"
+                              stroke="#F1F5F9"
+                              strokeWidth="60"
+                              strokeLinejoin="round"
+                              fill="none"
+                            />
+                            <path
+                              d="M 512 248 L 512 400 L 620 462"
+                              stroke="#F1F5F9"
+                              strokeWidth="60"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              fill="none"
+                            />
+                          </svg>
+                        ) : (
+                          <img
+                            src={appIcon}
+                            alt="YAAD"
+                            className="relative z-10 w-16 h-16 object-contain rounded-2xl"
+                            draggable={false}
+                          />
+                        )}
                         <motion.div
                           animate={{
                             scale: [1, 1.28, 0.95, 1.22, 1],
@@ -877,9 +974,13 @@ export const AlarmModal: React.FC<AlarmModalProps> = ({
                             repeat: Infinity,
                             ease: 'easeInOut',
                           }}
-                          className="absolute -top-2 -right-2 z-20 w-7 h-7 rounded-full bg-emerald-500 border-2 border-white flex items-center justify-center shadow-[0_0_12px_rgba(16,185,129,0.95)]"
+                          className={`absolute -top-2 -right-2 z-20 w-7 h-7 rounded-full border-2 flex items-center justify-center ${
+                            isMonolineCarbon
+                              ? 'bg-[#11161F] border-[#F1F5F9] shadow-md'
+                              : 'bg-emerald-500 border-white shadow-[0_0_12px_rgba(16,185,129,0.95)]'
+                          }`}
                         >
-                          <MapPin className="w-4 h-4 text-stone-950 fill-stone-950" />
+                          <MapPin className={`w-4 h-4 ${isMonolineCarbon ? 'text-[#F1F5F9]' : 'text-stone-950 fill-stone-950'}`} />
                         </motion.div>
                       </div>
                     ) : (
@@ -889,12 +990,32 @@ export const AlarmModal: React.FC<AlarmModalProps> = ({
                         {!isAudioMuted && (
                           <span className="animate-ping absolute inline-flex h-full w-full rounded-3xl opacity-25 bg-current" />
                         )}
-                        <img
-                          src={appIcon}
-                          alt="YAAD"
-                          className="relative z-10 w-16 h-16 object-contain rounded-2xl"
-                          draggable={false}
-                        />
+                        {isMonolineCarbon ? (
+                          <svg viewBox="0 0 1024 1024" className="relative z-10 w-12 h-12" fill="none" aria-hidden="true">
+                            <path
+                              d="M 512 96 C 680 96, 816 232, 816 400 C 816 565, 670 760, 512 928 C 354 760, 208 565, 208 400 C 208 232, 344 96, 512 96 Z"
+                              stroke="#F1F5F9"
+                              strokeWidth="60"
+                              strokeLinejoin="round"
+                              fill="none"
+                            />
+                            <path
+                              d="M 512 248 L 512 400 L 620 462"
+                              stroke="#F1F5F9"
+                              strokeWidth="60"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              fill="none"
+                            />
+                          </svg>
+                        ) : (
+                          <img
+                            src={appIcon}
+                            alt="YAAD"
+                            className="relative z-10 w-16 h-16 object-contain rounded-2xl"
+                            draggable={false}
+                          />
+                        )}
                       </div>
                     )}
                   </div>
@@ -903,7 +1024,9 @@ export const AlarmModal: React.FC<AlarmModalProps> = ({
                   <div className="space-y-2.5 text-center">
                     <div
                       className={`px-4 py-3.5 rounded-2xl border ${
-                        isGeofenceAlarm
+                        isMonolineCarbon
+                          ? 'border-[#1E293B] bg-[#080A0F]'
+                          : isGeofenceAlarm
                           ? 'border-emerald-400/50 bg-emerald-500/15'
                           : 'border-[#FF8C00]/45 bg-[#FF8C00]/12'
                       }`}

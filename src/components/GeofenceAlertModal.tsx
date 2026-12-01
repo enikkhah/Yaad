@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { X } from 'lucide-react';
+import { AppTheme } from '../types';
 import { LivePolarRadar } from './LivePolarRadar';
 import appIcon from '../assets/images/icon.png';
 import {
@@ -46,6 +47,7 @@ interface GeofenceAlertModalProps {
   alerts?: GeofenceAlertData[];
   userPosition?: { latitude: number; longitude: number } | null;
   language?: 'fa' | 'en';
+  theme?: AppTheme;
   onGotIt: (targetId?: string, locationTitle?: string) => void;
   onSnoozePassThrough?: (alert: GeofenceAlertData, snoozeMinutes?: number) => void;
   onAutoTurnOffVisual?: (alert: GeofenceAlertData) => void;
@@ -59,6 +61,7 @@ export const GeofenceAlertModal: React.FC<GeofenceAlertModalProps> = ({
   alerts,
   userPosition,
   language = 'fa',
+  theme,
   onGotIt,
   onSnoozePassThrough,
   onAutoTurnOffVisual,
@@ -67,6 +70,7 @@ export const GeofenceAlertModal: React.FC<GeofenceAlertModalProps> = ({
   onMinimizedChange,
 }) => {
   const isEn = language === 'en';
+  const isMonolineCarbon = theme === 'monoline_carbon';
   const [liveUserPos, setLiveUserPos] = useState<{ latitude: number; longitude: number } | null>(
     userPosition || null
   );
@@ -508,7 +512,11 @@ export const GeofenceAlertModal: React.FC<GeofenceAlertModalProps> = ({
                   e.stopPropagation();
                   handleCloseAllCompletely();
                 }}
-                className="absolute -top-1 -left-1 z-20 w-6 h-6 rounded-full bg-rose-600 hover:bg-rose-500 border-2 border-emerald-400 text-white flex items-center justify-center shadow-lg cursor-pointer active:scale-90"
+                className={`absolute -top-1 -left-1 z-20 w-6 h-6 rounded-full border text-white flex items-center justify-center shadow-lg cursor-pointer active:scale-90 ${
+                  isMonolineCarbon
+                    ? 'bg-[#11161F] hover:bg-[#1E293B] border-[#F1F5F9] text-[#F1F5F9]'
+                    : 'bg-rose-600 hover:bg-rose-500 border-2 border-emerald-400'
+                }`}
                 title={isEn ? 'Close completely' : 'بستن کامل'}
                 aria-label={isEn ? 'Close completely' : 'بستن کامل'}
               >
@@ -522,24 +530,56 @@ export const GeofenceAlertModal: React.FC<GeofenceAlertModalProps> = ({
                   if (wasDraggedRef.current) return;
                   handleRestoreMinimizedModal();
                 }}
-                className="w-[74px] h-[78px] rounded-[24px] border-2 border-emerald-400 bg-gradient-to-b from-[#063B33]/95 via-[#042621]/95 to-[#021512]/95 backdrop-blur-md shadow-[0_10px_28px_rgba(0,0,0,0.75),0_0_20px_rgba(16,185,129,0.4)] flex flex-col items-center justify-between py-2 px-1.5 cursor-pointer hover:border-emerald-300 transition-colors"
+                className={`w-[74px] h-[78px] backdrop-blur-md flex flex-col items-center justify-between py-2 px-1.5 cursor-pointer transition-colors ${
+                  isMonolineCarbon
+                    ? 'rounded-2xl border border-[#334155] bg-[#11161F]/95 shadow-[0_10px_28px_rgba(0,0,0,0.8)] hover:border-[#F1F5F9]'
+                    : 'rounded-[24px] border-2 border-emerald-400 bg-gradient-to-b from-[#063B33]/95 via-[#042621]/95 to-[#021512]/95 shadow-[0_10px_28px_rgba(0,0,0,0.75),0_0_20px_rgba(16,185,129,0.4)] hover:border-emerald-300'
+                }`}
                 title={isEn ? 'Tap to reopen full-screen alert' : 'برای باز کردن اعلان تمام‌صفحه ضربه بزنید'}
               >
               <div className="relative flex items-center justify-center">
-                <span className="absolute -inset-1 rounded-full bg-emerald-400/25 animate-ping" />
-                <img
-                  src={appIcon}
-                  alt="YAAD"
-                  className="relative w-9 h-9 rounded-xl object-contain"
-                  draggable={false}
+                <span
+                  className={`absolute -inset-1 rounded-full animate-ping ${
+                    isMonolineCarbon ? 'bg-[#F1F5F9]/20' : 'bg-emerald-400/25'
+                  }`}
                 />
+                {isMonolineCarbon ? (
+                  <svg viewBox="0 0 1024 1024" className="relative w-8 h-8" fill="none" aria-hidden="true">
+                    <path
+                      d="M 512 96 C 680 96, 816 232, 816 400 C 816 565, 670 760, 512 928 C 354 760, 208 565, 208 400 C 208 232, 344 96, 512 96 Z"
+                      stroke="#F1F5F9"
+                      strokeWidth="64"
+                      strokeLinejoin="round"
+                      fill="none"
+                    />
+                    <path
+                      d="M 512 248 L 512 400 L 620 462"
+                      stroke="#F1F5F9"
+                      strokeWidth="64"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      fill="none"
+                    />
+                  </svg>
+                ) : (
+                  <img
+                    src={appIcon}
+                    alt="YAAD"
+                    className="relative w-9 h-9 rounded-xl object-contain"
+                    draggable={false}
+                  />
+                )}
               </div>
 
               {(() => {
                 const distF = formatMetersOnly(primaryItem.initialDistance);
                 return (
                   <span
-                    className="w-full rounded-lg bg-emerald-500/25 border border-emerald-400/50 px-1 py-0.5 text-[10px] font-black text-emerald-200 truncate text-center leading-tight tabular-nums"
+                    className={`w-full rounded-lg border px-1 py-0.5 text-[10px] font-black truncate text-center leading-tight tabular-nums ${
+                      isMonolineCarbon
+                        ? 'bg-[#080A0F] border-[#1E293B] text-[#F1F5F9]'
+                        : 'bg-emerald-500/25 border-emerald-400/50 text-emerald-200'
+                    }`}
                     dir={isEn ? 'ltr' : 'rtl'}
                   >
                     {isMultiMode
@@ -560,19 +600,30 @@ export const GeofenceAlertModal: React.FC<GeofenceAlertModalProps> = ({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0, pointerEvents: 'none' }}
           transition={{ duration: 0.16, ease: 'easeOut' }}
-          className={`fixed inset-0 z-[110] bg-[#021411]/90 flex items-center justify-center select-none ${
+          className={`fixed inset-0 z-[110] flex items-center justify-center select-none ${
+            isMonolineCarbon ? 'bg-[#080A0F]' : 'bg-[#021411]/90'
+          } ${
             !isMultiMode ? 'px-[6px] pt-[14px] pb-[10px]' : 'px-[12px] pt-[24px] pb-[16px]'
           }`}
-          style={{ willChange: 'opacity' }}
+          style={{
+            willChange: 'opacity',
+            ...(isMonolineCarbon
+              ? {
+                  backgroundColor: '#080A0F',
+                  backgroundImage: 'radial-gradient(#141923 1.25px, transparent 1.25px)',
+                  backgroundSize: '16px 16px',
+                }
+              : {}),
+          }}
           dir={isEn ? 'ltr' : 'rtl'}
         >
           {!isMultiMode ? (
             /* =====================================================================
                SINGLE CONCISE GEOFENCE ALERT CARD (100% PARITY WITH NATIVE POPUP):
                0. TopWindowControlBar: ✕ | 📍 رادار هوشمند یاد | —
-               1. topTitleBox: Location Name (28px white) + Short Status (#FDE047)
-               2. LivePolarRadar + Distance Card (#03221D / #FBBF24 / meters-only)
-               3. Snooze (#78350F / #F59E0B) + Fixed 2x2 Action Buttons Grid
+               1. topTitleBox: Location Name (28px white) + Short Status
+               2. LivePolarRadar + Distance Card
+               3. Snooze + Fixed 2x2 Action Buttons Grid
                ===================================================================== */
             <motion.div
               key={primaryItem.id}
@@ -582,10 +633,14 @@ export const GeofenceAlertModal: React.FC<GeofenceAlertModalProps> = ({
               transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
               style={{ willChange: 'transform, opacity' }}
               onClick={(e) => e.stopPropagation()}
-              className={`w-full max-w-md h-full max-h-[calc(100dvh-24px)] rounded-[24px] border-[2.2px] shadow-[0_12px_40px_rgba(0,0,0,0.65)] overflow-hidden px-[8px] pt-[8px] pb-[10px] flex flex-col justify-between items-center text-center ${
-                isSub10mPrimary
-                  ? 'bg-[#052B22] border-[#34D399]'
-                  : 'bg-[#04231F] border-[#10B981]'
+              className={`w-full max-w-md h-full max-h-[calc(100dvh-24px)] overflow-hidden px-[8px] pt-[8px] pb-[10px] flex flex-col justify-between items-center text-center ${
+                isMonolineCarbon
+                  ? 'rounded-2xl border border-[#1E293B] bg-[#11161F] shadow-[0_16px_48px_rgba(0,0,0,0.85)]'
+                  : `rounded-[24px] border-[2.2px] shadow-[0_12px_40px_rgba(0,0,0,0.65)] ${
+                      isSub10mPrimary
+                        ? 'bg-[#052B22] border-[#34D399]'
+                        : 'bg-[#04231F] border-[#10B981]'
+                    }`
               }`}
             >
               {/* Top Window Control Bar: Left = Close (✕), Center = 📍 رادار هوشمند یاد, Right = Minimize (—) */}
@@ -596,7 +651,11 @@ export const GeofenceAlertModal: React.FC<GeofenceAlertModalProps> = ({
                     e.stopPropagation();
                     handleCloseAllCompletely();
                   }}
-                  className="w-[34px] h-[34px] rounded-[12px] bg-[#3B0A14] hover:bg-[#4C0E1B] border-[1.2px] border-[#F43F5E] text-[#FCA5A5] text-[15px] font-bold flex items-center justify-center shrink-0 cursor-pointer active:scale-90 transition-transform"
+                  className={`w-[34px] h-[34px] text-[15px] font-bold flex items-center justify-center shrink-0 cursor-pointer active:scale-90 transition-transform ${
+                    isMonolineCarbon
+                      ? 'rounded-xl bg-[#080A0F] hover:bg-[#1E293B] border border-[#1E293B] text-[#F1F5F9]'
+                      : 'rounded-[12px] bg-[#3B0A14] hover:bg-[#4C0E1B] border-[1.2px] border-[#F43F5E] text-[#FCA5A5]'
+                  }`}
                   title={isEn ? 'Close completely' : 'بستن کامل'}
                   aria-label={isEn ? 'Close completely' : 'بستن کامل'}
                 >
@@ -605,11 +664,21 @@ export const GeofenceAlertModal: React.FC<GeofenceAlertModalProps> = ({
 
                 <span
                   className={`flex-1 px-[8px] text-[12.5px] font-bold truncate text-center ${
-                    isSub10mPrimary ? 'text-[#34D399]' : 'text-[#10B981]'
+                    isMonolineCarbon
+                      ? 'text-[#F1F5F9]'
+                      : isSub10mPrimary
+                      ? 'text-[#34D399]'
+                      : 'text-[#10B981]'
                   }`}
                   dir={isEn ? 'ltr' : 'rtl'}
                 >
-                  {isEn ? '📍 YAAD Live Radar' : '📍 رادار هوشمند یاد'}
+                  {isMonolineCarbon
+                    ? isEn
+                      ? 'YAAD Live Radar'
+                      : 'رادار هوشمند یاد'
+                    : isEn
+                    ? '📍 YAAD Live Radar'
+                    : '📍 رادار هوشمند یاد'}
                 </span>
 
                 <button
@@ -618,8 +687,12 @@ export const GeofenceAlertModal: React.FC<GeofenceAlertModalProps> = ({
                     e.stopPropagation();
                     handleMinimizeModal();
                   }}
-                  className={`w-[34px] h-[34px] rounded-[12px] bg-[#0F2925] hover:bg-[#153833] border-[1.2px] text-[#E2E8F0] text-[15px] font-bold flex items-center justify-center shrink-0 cursor-pointer active:scale-90 transition-transform ${
-                    isSub10mPrimary ? 'border-[#34D399]' : 'border-[#10B981]'
+                  className={`w-[34px] h-[34px] text-[15px] font-bold flex items-center justify-center shrink-0 cursor-pointer active:scale-90 transition-transform ${
+                    isMonolineCarbon
+                      ? 'rounded-xl bg-[#080A0F] hover:bg-[#1E293B] border border-[#1E293B] text-[#F1F5F9]'
+                      : `rounded-[12px] bg-[#0F2925] hover:bg-[#153833] border-[1.2px] text-[#E2E8F0] ${
+                          isSub10mPrimary ? 'border-[#34D399]' : 'border-[#10B981]'
+                        }`
                   }`}
                   title={isEn ? 'Minimize temporarily' : 'مینیمایز (بستن موقت)'}
                   aria-label={isEn ? 'Minimize temporarily' : 'مینیمایز (بستن موقت)'}
@@ -630,14 +703,22 @@ export const GeofenceAlertModal: React.FC<GeofenceAlertModalProps> = ({
 
               {/* 1. TOP SECTION: Location Name + Short Status Phrase */}
               <div
-                className={`w-full rounded-[16px] bg-[#074239] border-[1.8px] px-[12px] py-[10px] flex flex-col items-center justify-center shrink-0 ${
-                  isSub10mPrimary ? 'border-[#34D399]' : 'border-[#10B981]'
+                className={`w-full px-[12px] py-[10px] flex flex-col items-center justify-center shrink-0 ${
+                  isMonolineCarbon
+                    ? 'rounded-2xl bg-[#080A0F] border border-[#1E293B]'
+                    : `rounded-[16px] bg-[#074239] border-[1.8px] ${
+                        isSub10mPrimary ? 'border-[#34D399]' : 'border-[#10B981]'
+                      }`
                 }`}
               >
-                <h2 className="text-[28px] leading-[1.15] font-black text-white line-clamp-2 break-words">
+                <h2 className="text-[28px] leading-[1.15] font-black text-[#F1F5F9] line-clamp-2 break-words">
                   {primaryItem.locationTitle}
                 </h2>
-                <p className="w-full text-[12.5px] font-bold text-[#FDE047] mt-[3px] truncate">
+                <p
+                  className={`w-full text-[12.5px] font-bold mt-[3px] truncate ${
+                    isMonolineCarbon ? 'text-[#94A3B8]' : 'text-[#FDE047]'
+                  }`}
+                >
                   {getConciseStatusText(primaryItem)}
                 </p>
               </div>
@@ -657,6 +738,7 @@ export const GeofenceAlertModal: React.FC<GeofenceAlertModalProps> = ({
                     is5Hz={isPrimary5Hz}
                     isVisualOnly={Boolean(primaryItem.isVisualOnly)}
                     language={language}
+                    theme={theme}
                   />
                 </div>
 
@@ -664,16 +746,34 @@ export const GeofenceAlertModal: React.FC<GeofenceAlertModalProps> = ({
                   const distFormatted = formatMetersOnly(primaryItem.initialDistance);
                   const radiusFormatted = formatMetersOnly(primaryItem.radius || 200);
                   return (
-                    <div className="w-full rounded-[16px] border-[1.8px] border-[#FBBF24] bg-[#03221D] px-[16px] py-[8px] mt-[6px] flex flex-col items-center justify-center tabular-nums shrink-0">
+                    <div
+                      className={`w-full px-[16px] py-[8px] mt-[6px] flex flex-col items-center justify-center tabular-nums shrink-0 ${
+                        isMonolineCarbon
+                          ? 'rounded-2xl border border-[#1E293B] bg-[#080A0F]'
+                          : 'rounded-[16px] border-[1.8px] border-[#FBBF24] bg-[#03221D]'
+                      }`}
+                    >
                       <div className="flex items-baseline justify-center gap-1.5 leading-none">
-                        <span className="text-[31px] font-black text-[#FEF08A] leading-none">
+                        <span
+                          className={`text-[31px] font-black leading-none ${
+                            isMonolineCarbon ? 'text-[#F1F5F9]' : 'text-[#FEF08A]'
+                          }`}
+                        >
                           {distFormatted.value}
                         </span>
-                        <span className="text-[24px] font-black text-[#6EE7B7] leading-none">
+                        <span
+                          className={`text-[24px] font-black leading-none ${
+                            isMonolineCarbon ? 'text-[#94A3B8]' : 'text-[#6EE7B7]'
+                          }`}
+                        >
                           {distFormatted.unit}
                         </span>
                       </div>
-                      <div className="text-[11.5px] font-bold text-[#A7F3D0] mt-[2px] leading-tight">
+                      <div
+                        className={`text-[11.5px] font-bold mt-[2px] leading-tight ${
+                          isMonolineCarbon ? 'text-[#94A3B8]' : 'text-[#A7F3D0]'
+                        }`}
+                      >
                         {isEn
                           ? `Geofence Radius: ${radiusFormatted.value} ${radiusFormatted.unit}`
                           : `شعاع حصار: ${radiusFormatted.value} ${radiusFormatted.unit}`}
@@ -697,9 +797,15 @@ export const GeofenceAlertModal: React.FC<GeofenceAlertModalProps> = ({
                           stepSnoozeMinutes(primaryItem.targetId, -5);
                         }}
                         aria-label={isEn ? 'Decrease snooze by 5 minutes' : 'کاهش ۵ دقیقه‌ای اسنوز'}
-                        className={`w-[42px] shrink-0 py-[10px] rounded-[14px] bg-[#451A03] border-[1.2px] border-[#F59E0B]/65 text-[#FDE68A] text-[17px] font-black leading-none flex items-center justify-center transition-transform ${
+                        className={`w-[42px] shrink-0 py-[10px] text-[17px] font-black leading-none flex items-center justify-center transition-transform ${
+                          isMonolineCarbon
+                            ? 'rounded-2xl bg-[#080A0F] border border-[#1E293B] text-[#F1F5F9]'
+                            : 'rounded-[14px] bg-[#451A03] border-[1.2px] border-[#F59E0B]/65 text-[#FDE68A]'
+                        } ${
                           mins <= 5
                             ? 'opacity-40 cursor-not-allowed'
+                            : isMonolineCarbon
+                            ? 'hover:bg-[#1E293B] cursor-pointer active:scale-95'
                             : 'hover:bg-[#5E2505] cursor-pointer active:scale-95'
                         }`}
                       >
@@ -709,7 +815,11 @@ export const GeofenceAlertModal: React.FC<GeofenceAlertModalProps> = ({
                         type="button"
                         onClick={() => handleSnoozePassThroughItem(primaryItem)}
                         dir={isEn ? 'ltr' : 'rtl'}
-                        className="flex-1 min-w-0 py-[10px] px-[8px] rounded-[14px] bg-[#78350F] hover:bg-[#92400E] border-[2px] border-[#CBD5E1] shadow-[0_0_0_1px_rgba(203,213,225,0.28)] text-[#FEF3C7] text-[13.5px] font-bold cursor-pointer active:scale-95 transition-transform flex items-center justify-center truncate"
+                        className={`flex-1 min-w-0 py-[10px] px-[8px] text-[13.5px] font-bold cursor-pointer active:scale-95 transition-transform flex items-center justify-center truncate ${
+                          isMonolineCarbon
+                            ? 'rounded-2xl bg-[#161D2A] hover:bg-[#1E293B] border border-[#334155] text-[#F1F5F9]'
+                            : 'rounded-[14px] bg-[#78350F] hover:bg-[#92400E] border-[2px] border-[#CBD5E1] shadow-[0_0_0_1px_rgba(203,213,225,0.28)] text-[#FEF3C7]'
+                        }`}
                       >
                         {isEn
                           ? `⏱ Not Now (${mins}m Snooze)`
@@ -723,9 +833,15 @@ export const GeofenceAlertModal: React.FC<GeofenceAlertModalProps> = ({
                           stepSnoozeMinutes(primaryItem.targetId, 5);
                         }}
                         aria-label={isEn ? 'Increase snooze by 5 minutes' : 'افزایش ۵ دقیقه‌ای اسنوز'}
-                        className={`w-[42px] shrink-0 py-[10px] rounded-[14px] bg-[#451A03] border-[1.2px] border-[#F59E0B]/65 text-[#FDE68A] text-[17px] font-black leading-none flex items-center justify-center transition-transform ${
+                        className={`w-[42px] shrink-0 py-[10px] text-[17px] font-black leading-none flex items-center justify-center transition-transform ${
+                          isMonolineCarbon
+                            ? 'rounded-2xl bg-[#080A0F] border border-[#1E293B] text-[#F1F5F9]'
+                            : 'rounded-[14px] bg-[#451A03] border-[1.2px] border-[#F59E0B]/65 text-[#FDE68A]'
+                        } ${
                           mins >= 120
                             ? 'opacity-40 cursor-not-allowed'
+                            : isMonolineCarbon
+                            ? 'hover:bg-[#1E293B] cursor-pointer active:scale-95'
                             : 'hover:bg-[#5E2505] cursor-pointer active:scale-95'
                         }`}
                       >
@@ -739,7 +855,11 @@ export const GeofenceAlertModal: React.FC<GeofenceAlertModalProps> = ({
                   <button
                     type="button"
                     onClick={() => handleToggleMuteItem(primaryItem)}
-                    className="py-[8px] px-[6px] rounded-[14px] bg-[#451A03] hover:bg-[#5E2505] border-[1.2px] border-[#F59E0B] text-[#FDE68A] text-[12.5px] font-bold cursor-pointer active:scale-95 transition-transform flex items-center justify-center truncate"
+                    className={`py-[8px] px-[6px] text-[12.5px] font-bold cursor-pointer active:scale-95 transition-transform flex items-center justify-center truncate ${
+                      isMonolineCarbon
+                        ? 'rounded-2xl bg-[#080A0F] hover:bg-[#1E293B] border border-[#1E293B] text-[#F1F5F9]'
+                        : 'rounded-[14px] bg-[#451A03] hover:bg-[#5E2505] border-[1.2px] border-[#F59E0B] text-[#FDE68A]'
+                    }`}
                   >
                     {primaryItem.isAudioMuted
                       ? isEn
@@ -753,7 +873,11 @@ export const GeofenceAlertModal: React.FC<GeofenceAlertModalProps> = ({
                   <button
                     type="button"
                     onClick={() => handleStopItemOperation(primaryItem)}
-                    className="py-[8px] px-[6px] rounded-[14px] bg-[#10B981] hover:bg-[#059669] text-[#022C22] text-[12.5px] font-bold cursor-pointer active:scale-95 transition-transform flex items-center justify-center truncate"
+                    className={`py-[8px] px-[6px] text-[12.5px] font-bold cursor-pointer active:scale-95 transition-transform flex items-center justify-center truncate ${
+                      isMonolineCarbon
+                        ? 'rounded-2xl bg-[#F1F5F9] hover:bg-white border border-[#F1F5F9] text-[#080A0F]'
+                        : 'rounded-[14px] bg-[#10B981] hover:bg-[#059669] text-[#022C22]'
+                    }`}
                   >
                     {isEn ? '⏹ Stop' : '⏹ توقف'}
                   </button>
@@ -761,7 +885,11 @@ export const GeofenceAlertModal: React.FC<GeofenceAlertModalProps> = ({
                   <button
                     type="button"
                     onClick={() => handleDirectionsItem(primaryItem)}
-                    className="py-[8px] px-[6px] rounded-[14px] bg-[#0C4A6E] hover:bg-[#075985] border-[1.2px] border-[#38BDF8] text-[#E0F2FE] text-[12.5px] font-bold cursor-pointer active:scale-95 transition-transform flex items-center justify-center truncate"
+                    className={`py-[8px] px-[6px] text-[12.5px] font-bold cursor-pointer active:scale-95 transition-transform flex items-center justify-center truncate ${
+                      isMonolineCarbon
+                        ? 'rounded-2xl bg-[#080A0F] hover:bg-[#1E293B] border border-[#1E293B] text-[#F1F5F9]'
+                        : 'rounded-[14px] bg-[#0C4A6E] hover:bg-[#075985] border-[1.2px] border-[#38BDF8] text-[#E0F2FE]'
+                    }`}
                   >
                     {isEn ? '🧭 Directions' : '🧭 مسیریابی'}
                   </button>
@@ -769,7 +897,11 @@ export const GeofenceAlertModal: React.FC<GeofenceAlertModalProps> = ({
                   <button
                     type="button"
                     onClick={() => handleEditItem(primaryItem)}
-                    className="py-[8px] px-[6px] rounded-[14px] bg-[#052E28] hover:bg-[#073D35] border-[1.2px] border-[#14B8A6] text-[#5EEAD4] text-[12.5px] font-bold cursor-pointer active:scale-95 transition-transform flex items-center justify-center truncate"
+                    className={`py-[8px] px-[6px] text-[12.5px] font-bold cursor-pointer active:scale-95 transition-transform flex items-center justify-center truncate ${
+                      isMonolineCarbon
+                        ? 'rounded-2xl bg-[#080A0F] hover:bg-[#1E293B] border border-[#1E293B] text-[#F1F5F9]'
+                        : 'rounded-[14px] bg-[#052E28] hover:bg-[#073D35] border-[1.2px] border-[#14B8A6] text-[#5EEAD4]'
+                    }`}
                   >
                     {isEn ? '✎ Edit' : '✎ ویرایش'}
                   </button>
@@ -787,7 +919,11 @@ export const GeofenceAlertModal: React.FC<GeofenceAlertModalProps> = ({
               transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
               style={{ willChange: 'transform, opacity' }}
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-lg h-full max-h-[calc(100dvh-40px)] flex flex-col rounded-[24px] border-[2.2px] border-[#10B981] bg-[#04231F] shadow-[0_12px_40px_rgba(0,0,0,0.65)] overflow-hidden px-[14px] pt-[12px] pb-[14px]"
+              className={`w-full max-w-lg h-full max-h-[calc(100dvh-40px)] flex flex-col overflow-hidden px-[14px] pt-[12px] pb-[14px] ${
+                isMonolineCarbon
+                  ? 'rounded-2xl border border-[#1E293B] bg-[#11161F] shadow-[0_16px_48px_rgba(0,0,0,0.85)]'
+                  : 'rounded-[24px] border-[2.2px] border-[#10B981] bg-[#04231F] shadow-[0_12px_40px_rgba(0,0,0,0.65)]'
+              }`}
             >
               {/* Top Window Control Bar */}
               <div className="w-full flex items-center justify-between mb-[6px] shrink-0" dir="ltr">
@@ -797,7 +933,11 @@ export const GeofenceAlertModal: React.FC<GeofenceAlertModalProps> = ({
                     e.stopPropagation();
                     handleCloseAllCompletely();
                   }}
-                  className="w-[34px] h-[34px] rounded-[12px] bg-[#3B0A14] hover:bg-[#4C0E1B] border-[1.2px] border-[#F43F5E] text-[#FCA5A5] text-[15px] font-bold flex items-center justify-center shrink-0 cursor-pointer active:scale-90 transition-transform"
+                  className={`w-[34px] h-[34px] text-[15px] font-bold flex items-center justify-center shrink-0 cursor-pointer active:scale-90 transition-transform ${
+                    isMonolineCarbon
+                      ? 'rounded-xl bg-[#080A0F] hover:bg-[#1E293B] border border-[#1E293B] text-[#F1F5F9]'
+                      : 'rounded-[12px] bg-[#3B0A14] hover:bg-[#4C0E1B] border-[1.2px] border-[#F43F5E] text-[#FCA5A5]'
+                  }`}
                   title={isEn ? 'Close completely' : 'بستن کامل'}
                   aria-label={isEn ? 'Close completely' : 'بستن کامل'}
                 >
@@ -805,12 +945,14 @@ export const GeofenceAlertModal: React.FC<GeofenceAlertModalProps> = ({
                 </button>
 
                 <span
-                  className="flex-1 px-[8px] text-[12.5px] font-bold text-[#10B981] truncate text-center"
+                  className={`flex-1 px-[8px] text-[12.5px] font-bold truncate text-center ${
+                    isMonolineCarbon ? 'text-[#F1F5F9]' : 'text-[#10B981]'
+                  }`}
                   dir={isEn ? 'ltr' : 'rtl'}
                 >
                   {isEn
-                    ? `📍 ${sortedAlerts.length} Active Geofences`
-                    : `📍 ${toPersianDigits(sortedAlerts.length)} یادآور مکانی فعال`}
+                    ? `${isMonolineCarbon ? '' : '📍 '}${sortedAlerts.length} Active Geofences`
+                    : `${isMonolineCarbon ? '' : '📍 '}${toPersianDigits(sortedAlerts.length)} یادآور مکانی فعال`}
                 </span>
 
                 <button
@@ -819,7 +961,11 @@ export const GeofenceAlertModal: React.FC<GeofenceAlertModalProps> = ({
                     e.stopPropagation();
                     handleMinimizeModal();
                   }}
-                  className="w-[34px] h-[34px] rounded-[12px] bg-[#0F2925] hover:bg-[#153833] border-[1.2px] border-[#10B981] text-[#E2E8F0] text-[15px] font-bold flex items-center justify-center shrink-0 cursor-pointer active:scale-90 transition-transform"
+                  className={`w-[34px] h-[34px] text-[15px] font-bold flex items-center justify-center shrink-0 cursor-pointer active:scale-90 transition-transform ${
+                    isMonolineCarbon
+                      ? 'rounded-xl bg-[#080A0F] hover:bg-[#1E293B] border border-[#1E293B] text-[#F1F5F9]'
+                      : 'rounded-[12px] bg-[#0F2925] hover:bg-[#153833] border-[1.2px] border-[#10B981] text-[#E2E8F0]'
+                  }`}
                   title={isEn ? 'Minimize temporarily' : 'مینیمایز (بستن موقت)'}
                   aria-label={isEn ? 'Minimize temporarily' : 'مینیمایز (بستن موقت)'}
                 >
@@ -837,30 +983,52 @@ export const GeofenceAlertModal: React.FC<GeofenceAlertModalProps> = ({
                   return (
                     <div
                       key={item.id || item.targetId}
-                      className={`w-full rounded-[18px] px-[14px] py-[12px] ${
-                        isTopPriority
-                          ? 'bg-[#063830] border-[2px] border-[#10B981]'
-                          : 'bg-[#04221D] border-[1.2px] border-emerald-500/45'
+                      className={`w-full px-[14px] py-[12px] ${
+                        isMonolineCarbon
+                          ? isTopPriority
+                            ? 'rounded-2xl bg-[#080A0F] border border-[#F1F5F9]/60'
+                            : 'rounded-2xl bg-[#080A0F] border border-[#1E293B]'
+                          : isTopPriority
+                          ? 'rounded-[18px] bg-[#063830] border-[2px] border-[#10B981]'
+                          : 'rounded-[18px] bg-[#04221D] border-[1.2px] border-emerald-500/45'
                       }`}
                     >
                       {/* 1. Location Name + Live Distance Pill */}
                       <div className="flex items-center justify-between gap-[8px]">
-                        <h3 className="flex-1 text-[24px] leading-tight font-black text-white line-clamp-2 break-words text-start">
+                        <h3 className="flex-1 text-[24px] leading-tight font-black text-[#F1F5F9] line-clamp-2 break-words text-start">
                           {item.locationTitle}
                         </h3>
 
-                        <div className="shrink-0 bg-[#03221D] border-[1.5px] border-[#FBBF24] rounded-[12px] px-[12px] py-[6px] tabular-nums leading-none flex items-baseline gap-1">
-                          <span className="text-[21px] font-black text-[#FEF08A] leading-none">
+                        <div
+                          className={`shrink-0 px-[12px] py-[6px] tabular-nums leading-none flex items-baseline gap-1 ${
+                            isMonolineCarbon
+                              ? 'bg-[#11161F] border border-[#334155] rounded-xl'
+                              : 'bg-[#03221D] border-[1.5px] border-[#FBBF24] rounded-[12px]'
+                          }`}
+                        >
+                          <span
+                            className={`text-[21px] font-black leading-none ${
+                              isMonolineCarbon ? 'text-[#F1F5F9]' : 'text-[#FEF08A]'
+                            }`}
+                          >
                             {distFormatted.value}
                           </span>
-                          <span className="text-[16px] font-black text-[#6EE7B7] leading-none">
+                          <span
+                            className={`text-[16px] font-black leading-none ${
+                              isMonolineCarbon ? 'text-[#94A3B8]' : 'text-[#6EE7B7]'
+                            }`}
+                          >
                             {distFormatted.unit}
                           </span>
                         </div>
                       </div>
 
                       {/* Radius Badge */}
-                      <p className="text-[12px] font-bold text-[#6EE7B7] mt-[4px] text-start">
+                      <p
+                        className={`text-[12px] font-bold mt-[4px] text-start ${
+                          isMonolineCarbon ? 'text-[#94A3B8]' : 'text-[#6EE7B7]'
+                        }`}
+                      >
                         {isEn
                           ? `Geofence Radius: ${radiusFormatted.value} ${radiusFormatted.unit}`
                           : `شعاع حصار: ${radiusFormatted.value} ${radiusFormatted.unit}`}
@@ -868,7 +1036,11 @@ export const GeofenceAlertModal: React.FC<GeofenceAlertModalProps> = ({
 
                       {/* 2. Concise Status Phrase */}
                       {statusStr && (
-                        <p className="text-[13px] font-bold text-[#D1FAE5] mt-[4px] text-start truncate">
+                        <p
+                          className={`text-[13px] font-bold mt-[4px] text-start truncate ${
+                            isMonolineCarbon ? 'text-[#F1F5F9]' : 'text-[#D1FAE5]'
+                          }`}
+                        >
                           {statusStr}
                         </p>
                       )}
@@ -886,9 +1058,15 @@ export const GeofenceAlertModal: React.FC<GeofenceAlertModalProps> = ({
                                 stepSnoozeMinutes(item.targetId, -5);
                               }}
                               aria-label={isEn ? 'Decrease snooze by 5 minutes' : 'کاهش ۵ دقیقه‌ای اسنوز'}
-                              className={`w-[40px] shrink-0 py-[10px] rounded-[14px] bg-[#451A03] border-[1.2px] border-[#F59E0B]/65 text-[#FDE68A] text-[17px] font-black leading-none flex items-center justify-center transition-transform ${
+                              className={`w-[40px] shrink-0 py-[10px] text-[17px] font-black leading-none flex items-center justify-center transition-transform ${
+                                isMonolineCarbon
+                                  ? 'rounded-2xl bg-[#11161F] border border-[#1E293B] text-[#F1F5F9]'
+                                  : 'rounded-[14px] bg-[#451A03] border-[1.2px] border-[#F59E0B]/65 text-[#FDE68A]'
+                              } ${
                                 mins <= 5
                                   ? 'opacity-40 cursor-not-allowed'
+                                  : isMonolineCarbon
+                                  ? 'hover:bg-[#1E293B] cursor-pointer active:scale-95'
                                   : 'hover:bg-[#5E2505] cursor-pointer active:scale-95'
                               }`}
                             >
@@ -898,7 +1076,11 @@ export const GeofenceAlertModal: React.FC<GeofenceAlertModalProps> = ({
                               type="button"
                               onClick={() => handleSnoozePassThroughItem(item)}
                               dir={isEn ? 'ltr' : 'rtl'}
-                              className="flex-1 min-w-0 py-[10px] px-[8px] rounded-[14px] bg-[#78350F] hover:bg-[#92400E] border-[2px] border-[#CBD5E1] shadow-[0_0_0_1px_rgba(203,213,225,0.28)] text-[#FEF3C7] text-[13.5px] font-bold cursor-pointer active:scale-95 transition-transform flex items-center justify-center truncate"
+                              className={`flex-1 min-w-0 py-[10px] px-[8px] text-[13.5px] font-bold cursor-pointer active:scale-95 transition-transform flex items-center justify-center truncate ${
+                                isMonolineCarbon
+                                  ? 'rounded-2xl bg-[#161D2A] hover:bg-[#1E293B] border border-[#334155] text-[#F1F5F9]'
+                                  : 'rounded-[14px] bg-[#78350F] hover:bg-[#92400E] border-[2px] border-[#CBD5E1] shadow-[0_0_0_1px_rgba(203,213,225,0.28)] text-[#FEF3C7]'
+                              }`}
                             >
                               {isEn
                                 ? `⏱ Not Now (${mins}m Snooze)`
@@ -912,9 +1094,15 @@ export const GeofenceAlertModal: React.FC<GeofenceAlertModalProps> = ({
                                 stepSnoozeMinutes(item.targetId, 5);
                               }}
                               aria-label={isEn ? 'Increase snooze by 5 minutes' : 'افزایش ۵ دقیقه‌ای اسنوز'}
-                              className={`w-[40px] shrink-0 py-[10px] rounded-[14px] bg-[#451A03] border-[1.2px] border-[#F59E0B]/65 text-[#FDE68A] text-[17px] font-black leading-none flex items-center justify-center transition-transform ${
+                              className={`w-[40px] shrink-0 py-[10px] text-[17px] font-black leading-none flex items-center justify-center transition-transform ${
+                                isMonolineCarbon
+                                  ? 'rounded-2xl bg-[#11161F] border border-[#1E293B] text-[#F1F5F9]'
+                                  : 'rounded-[14px] bg-[#451A03] border-[1.2px] border-[#F59E0B]/65 text-[#FDE68A]'
+                              } ${
                                 mins >= 120
                                   ? 'opacity-40 cursor-not-allowed'
+                                  : isMonolineCarbon
+                                  ? 'hover:bg-[#1E293B] cursor-pointer active:scale-95'
                                   : 'hover:bg-[#5E2505] cursor-pointer active:scale-95'
                               }`}
                             >
@@ -929,7 +1117,11 @@ export const GeofenceAlertModal: React.FC<GeofenceAlertModalProps> = ({
                         <button
                           type="button"
                           onClick={() => handleToggleMuteItem(item)}
-                          className="py-[10px] px-[4px] rounded-[14px] bg-[#451A03] hover:bg-[#5E2505] border-[1.2px] border-[#F59E0B] text-[#FDE68A] text-[12px] font-bold cursor-pointer active:scale-95 transition-transform flex items-center justify-center truncate"
+                          className={`py-[10px] px-[4px] text-[12px] font-bold cursor-pointer active:scale-95 transition-transform flex items-center justify-center truncate ${
+                            isMonolineCarbon
+                              ? 'rounded-2xl bg-[#11161F] hover:bg-[#1E293B] border border-[#1E293B] text-[#F1F5F9]'
+                              : 'rounded-[14px] bg-[#451A03] hover:bg-[#5E2505] border-[1.2px] border-[#F59E0B] text-[#FDE68A]'
+                          }`}
                         >
                           {item.isAudioMuted
                             ? isEn
@@ -943,7 +1135,11 @@ export const GeofenceAlertModal: React.FC<GeofenceAlertModalProps> = ({
                         <button
                           type="button"
                           onClick={() => handleStopItemOperation(item)}
-                          className="py-[10px] px-[4px] rounded-[14px] bg-[#10B981] hover:bg-[#059669] text-[#022C22] text-[12px] font-bold cursor-pointer active:scale-95 transition-transform flex items-center justify-center truncate"
+                          className={`py-[10px] px-[4px] text-[12px] font-bold cursor-pointer active:scale-95 transition-transform flex items-center justify-center truncate ${
+                            isMonolineCarbon
+                              ? 'rounded-2xl bg-[#F1F5F9] hover:bg-white border border-[#F1F5F9] text-[#080A0F]'
+                              : 'rounded-[14px] bg-[#10B981] hover:bg-[#059669] text-[#022C22]'
+                          }`}
                         >
                           {isEn ? '⏹ Stop' : '⏹ توقف'}
                         </button>
@@ -951,7 +1147,11 @@ export const GeofenceAlertModal: React.FC<GeofenceAlertModalProps> = ({
                         <button
                           type="button"
                           onClick={() => handleDirectionsItem(item)}
-                          className="py-[10px] px-[4px] rounded-[14px] bg-[#0C4A6E] hover:bg-[#075985] border-[1.2px] border-[#38BDF8] text-[#E0F2FE] text-[12px] font-bold cursor-pointer active:scale-95 transition-transform flex items-center justify-center truncate"
+                          className={`py-[10px] px-[4px] text-[12px] font-bold cursor-pointer active:scale-95 transition-transform flex items-center justify-center truncate ${
+                            isMonolineCarbon
+                              ? 'rounded-2xl bg-[#11161F] hover:bg-[#1E293B] border border-[#1E293B] text-[#F1F5F9]'
+                              : 'rounded-[14px] bg-[#0C4A6E] hover:bg-[#075985] border-[1.2px] border-[#38BDF8] text-[#E0F2FE]'
+                          }`}
                         >
                           {isEn ? '🧭 Directions' : '🧭 مسیریابی'}
                         </button>
@@ -959,7 +1159,11 @@ export const GeofenceAlertModal: React.FC<GeofenceAlertModalProps> = ({
                         <button
                           type="button"
                           onClick={() => handleEditItem(item)}
-                          className="py-[10px] px-[4px] rounded-[14px] bg-[#052E28] hover:bg-[#073D35] border-[1.2px] border-[#14B8A6] text-[#5EEAD4] text-[12px] font-bold cursor-pointer active:scale-95 transition-transform flex items-center justify-center truncate"
+                          className={`py-[10px] px-[4px] text-[12px] font-bold cursor-pointer active:scale-95 transition-transform flex items-center justify-center truncate ${
+                            isMonolineCarbon
+                              ? 'rounded-2xl bg-[#11161F] hover:bg-[#1E293B] border border-[#1E293B] text-[#F1F5F9]'
+                              : 'rounded-[14px] bg-[#052E28] hover:bg-[#073D35] border-[1.2px] border-[#14B8A6] text-[#5EEAD4]'
+                          }`}
                         >
                           {isEn ? '✎ Edit' : '✎ ویرایش'}
                         </button>

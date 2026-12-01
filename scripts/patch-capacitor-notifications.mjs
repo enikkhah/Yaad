@@ -3190,7 +3190,166 @@ const legacyPluginLoadV12 = `        // YAAD clean foreground state, WebView con
         }
     }`;
 
-const patchedPluginLoad = `        // YAAD clean foreground state, WebView configuration & Out-of-App Geofence Bridge v5
+const patchedPluginLoad = `        // YAAD clean foreground state, WebView configuration & Out-of-App Geofence Bridge v6
+        isAppInForegroundState = true
+        configureWebViewForGoogleOAuth()
+        purgeStaleOneShotNotifications()
+        LegacyNotificationMigrator.run(context, notificationStorage, manager)
+        flushQueuedBackgroundActions()
+        YaadGeofenceService.ensureServiceState(context)
+        activity?.intent?.let { handleOnNewIntent(it) }
+    }
+
+    private fun applySavedSystemBars() {
+        try {
+            val prefs = context.getSharedPreferences("yaad_ui_prefs", Context.MODE_PRIVATE)
+            if (!prefs.contains("status_bar_color")) return
+            val statusHex = prefs.getString("status_bar_color", "#080A0F") ?: "#080A0F"
+            val navHex = prefs.getString("nav_bar_color", "#080A0F") ?: "#080A0F"
+            val lightIcons = prefs.getBoolean("light_icons", true)
+            applySystemBarsOnUiThread(statusHex, navHex, lightIcons)
+        } catch (e: Exception) {
+        }
+    }
+
+    private fun applySystemBarsOnUiThread(statusHex: String, navHex: String, lightIcons: Boolean) {
+        val act = activity ?: return
+        act.runOnUiThread {
+            try {
+                val statusColor = android.graphics.Color.parseColor(statusHex)
+                val navColor = android.graphics.Color.parseColor(navHex)
+                val win = act.window
+                if (win != null) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                        win.addFlags(android.view.WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
+                        win.statusBarColor = statusColor
+                        win.navigationBarColor = navColor
+                    }
+                    androidx.core.view.WindowCompat.getInsetsController(win, win.decorView)?.let { controller ->
+                        controller.isAppearanceLightStatusBars = !lightIcons
+                        controller.isAppearanceLightNavigationBars = !lightIcons
+                    }
+                }
+                bridge?.webView?.setBackgroundColor(statusColor)
+            } catch (e: Exception) {
+            }
+        }
+    }
+
+    private fun configureWebViewForGoogleOAuth() {
+        try {
+            activity?.volumeControlStream = android.media.AudioManager.STREAM_NOTIFICATION
+            val wv = bridge?.webView
+            if (wv != null) {
+                wv.setBackgroundColor(android.graphics.Color.parseColor("#07070D"))
+                val ua = wv.settings.userAgentString ?: ""
+                if (ua.contains("; wv") || ua.contains("Version/")) {
+                    wv.settings.userAgentString = ua
+                        .replace("; wv", "")
+                        .replace(Regex("Version/\\\\d+\\\\.\\\\d+\\\\s*"), "")
+                }
+                wv.settings.javaScriptCanOpenWindowsAutomatically = true
+                wv.settings.mediaPlaybackRequiresUserGesture = false
+                try {
+                    wv.removeJavascriptInterface("YaadGeofenceBridge")
+                } catch (e: Exception) {
+                }
+                wv.addJavascriptInterface(YaadGeofenceService.JsBridge(context.applicationContext), "YaadGeofenceBridge")
+                try {
+                    wv.removeJavascriptInterface("YaadSystemBarsBridge")
+                } catch (e: Exception) {
+                }
+                wv.addJavascriptInterface(object {
+                    @android.webkit.JavascriptInterface
+                    fun setSystemBars(statusHex: String, navHex: String, lightIcons: Boolean) {
+                        try {
+                            context.getSharedPreferences("yaad_ui_prefs", Context.MODE_PRIVATE)
+                                .edit()
+                                .putString("status_bar_color", statusHex)
+                                .putString("nav_bar_color", navHex)
+                                .putBoolean("light_icons", lightIcons)
+                                .apply()
+                        } catch (e: Exception) {
+                        }
+                        applySystemBarsOnUiThread(statusHex, navHex, lightIcons)
+                    }
+                }, "YaadSystemBarsBridge")
+                applySavedSystemBars()
+            }
+        } catch (e: Exception) {
+        }
+    }
+
+    private fun purgeStaleOneShotNotifications() {
+        try {
+            val now = System.currentTimeMillis()
+            for (n in notificationStorage.getSavedNotifications()) {
+                val id = n.id ?: continue
+                val savedJs = notificationStorage.getSavedNotificationAsJSObject(id.toString())
+                if (savedJs?.optJSONObject("extra")?.optBoolean("isRepeat", false) == true) {
+                    notificationStorage.deleteNotification(id.toString())
+                    continue
+                }
+                val sched = n.schedule
+                if (sched == null) {
+                    notificationStorage.deleteNotification(id.toString())
+                    continue
+                }
+                val atDate = sched.at
+                if (atDate == null) {
+                    if (!sched.isPerpetual()) {
+                        notificationStorage.deleteNotification(id.toString())
+                    }
+                    continue
+                }
+                if (!sched.isPerpetual() && atDate.time < now) {
+                    notificationStorage.deleteNotification(id.toString())
+                }
+            }
+        } catch (e: Exception) {
+        }
+    }
+
+    override fun handleOnResume() {
+        super.handleOnResume()
+        isAppInForegroundState = true
+        activity?.volumeControlStream = android.media.AudioManager.STREAM_NOTIFICATION
+        applySavedSystemBars()
+        flushQueuedBackgroundActions()
+        YaadGeofenceService.ensureServiceState(context)
+        YaadGeofenceService.onAppForegrounded(context)
+    }
+
+    override fun handleOnPause() {
+        super.handleOnPause()
+        isAppInForegroundState = false
+        if (YaadGeofenceService.isScreenOffOrLockedStatic(context)) {
+            YaadGeofenceService.onAppBackgrounded(context)
+        }
+    }
+
+    override fun handleOnStop() {
+        super.handleOnStop()
+        isAppInForegroundState = false
+        YaadGeofenceService.onAppBackgrounded(context)
+    }
+
+    private fun flushQueuedBackgroundActions() {
+        try {
+            val prefs = context.getSharedPreferences(BG_ACTION_PREFS, Context.MODE_PRIVATE)
+            val raw = prefs.getString(BG_ACTION_KEY, null) ?: return
+            prefs.edit().remove(BG_ACTION_KEY).apply()
+            val arr = JSONArray(raw)
+            for (i in 0 until arr.length()) {
+                val itemStr = arr.optString(i, null) ?: continue
+                val itemJson = JSObject(itemStr)
+                notifyListeners("localNotificationActionPerformed", itemJson, true)
+            }
+        } catch (e: Exception) {
+        }
+    }`;
+
+const legacyPluginLoadV15 = `        // YAAD clean foreground state, WebView configuration & Out-of-App Geofence Bridge v5
         isAppInForegroundState = true
         configureWebViewForGoogleOAuth()
         purgeStaleOneShotNotifications()
@@ -3575,11 +3734,11 @@ const legacyPluginLoadV13 = `        // YAAD clean foreground state, WebView con
 pluginContent = applyPatchOrVerify(
   pluginContent,
   'LocalNotificationsPlugin.kt',
-  'load configureWebViewForGoogleOAuth, foreground state tracking, STREAM_NOTIFICATION volume stream, mediaPlaybackRequiresUserGesture, purgeStaleOneShotNotifications, cold-start launch intent, handleOnResume flushQueuedBackgroundActions, and YaadGeofenceBridge',
+  'load configureWebViewForGoogleOAuth, foreground state tracking, STREAM_NOTIFICATION volume stream, mediaPlaybackRequiresUserGesture, purgeStaleOneShotNotifications, cold-start launch intent, handleOnResume flushQueuedBackgroundActions, YaadGeofenceBridge, and YaadSystemBarsBridge',
   origPluginLoad,
   patchedPluginLoad,
-  '// YAAD clean foreground state, WebView configuration & Out-of-App Geofence Bridge v5',
-  [legacyPluginLoadV14, legacyPluginLoadV13, legacyPluginLoadV12, legacyPluginLoadV12b, legacyPluginLoad, legacyPluginLoadV2, legacyPluginLoadV3, legacyPluginLoadV4, legacyPluginLoadV5, legacyPluginLoadV6, legacyPluginLoadV7, legacyPluginLoadV8, legacyPluginLoadV9, legacyPluginLoadV10, legacyPluginLoadV11]
+  '// YAAD clean foreground state, WebView configuration & Out-of-App Geofence Bridge v6',
+  [legacyPluginLoadV15, legacyPluginLoadV14, legacyPluginLoadV13, legacyPluginLoadV12, legacyPluginLoadV12b, legacyPluginLoad, legacyPluginLoadV2, legacyPluginLoadV3, legacyPluginLoadV4, legacyPluginLoadV5, legacyPluginLoadV6, legacyPluginLoadV7, legacyPluginLoadV8, legacyPluginLoadV9, legacyPluginLoadV10, legacyPluginLoadV11]
 );
 
 const origHandleOnNewIntent = `    override fun handleOnNewIntent(data: Intent) {
@@ -7281,6 +7440,22 @@ class YaadAlarmPopupActivity : Activity() {
                 editBtnBg = Color.parseColor("#18181B"),
                 editBtnBorder = Color.parseColor("#FFFFFF"),
                 editBtnText = Color.parseColor("#FFFFFF")
+            )
+            "monoline_carbon" -> ThemePalette(
+                cardBg = Color.parseColor("#11161F"),
+                cardBorder = Color.parseColor("#1E293B"),
+                titleColor = Color.parseColor("#F1F5F9"),
+                bodyColor = Color.parseColor("#F1F5F9"),
+                mutedColor = Color.parseColor("#94A3B8"),
+                accentColor = Color.parseColor("#F1F5F9"),
+                doneBtnBg = Color.parseColor("#F1F5F9"),
+                doneBtnText = Color.parseColor("#080A0F"),
+                secondaryBtnBg = Color.parseColor("#080A0F"),
+                secondaryBtnBorder = Color.parseColor("#1E293B"),
+                secondaryBtnText = Color.parseColor("#F1F5F9"),
+                editBtnBg = Color.parseColor("#080A0F"),
+                editBtnBorder = Color.parseColor("#334155"),
+                editBtnText = Color.parseColor("#F1F5F9")
             )
             else -> ThemePalette(
                 cardBg = Color.parseColor("#101222"),
