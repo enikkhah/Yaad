@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { Reminder, AppSettings, AppTheme } from '../types';
+import { Reminder, AppSettings } from '../types';
+import { getAlertThemePalette } from '../utils/alertThemePalette';
 import { formatJalaliFull, formatJalaliTime, toPersianDigits } from '../utils/jalali';
 import { getRecurrenceLabel } from '../utils/recurrence';
 import { stopAlarmRinging, speakReminderText } from '../utils/audio';
@@ -43,155 +44,6 @@ interface AlarmModalProps {
   onMinimizedChange?: (minimized: boolean) => void;
 }
 
-interface CardThemePalette {
-  cardBg: string;
-  cardBorder: string;
-  titleText: string;
-  bodyText: string;
-  mutedText: string;
-  accentText: string;
-  accentBg: string;
-  doneBtn: string;
-  secondaryBtn: string;
-  editBtn: string;
-  progressFill: string;
-}
-
-function getAlarmCardPalette(theme: AppTheme = 'dark-gold'): CardThemePalette {
-  switch (theme) {
-    case 'dark-slate':
-      return {
-        cardBg: 'bg-[#11223D]',
-        cardBorder: 'border-[#FF8C00]/80',
-        titleText: 'text-[#EFF6FF]',
-        bodyText: 'text-[#BAE6FD]',
-        mutedText: 'text-[#7DD3FC]/80',
-        accentText: 'text-[#FF8C00]',
-        accentBg: 'bg-[#FF8C00]/15 border-[#FF8C00]/45',
-        doneBtn: 'btn-brand-submit bg-[#FF8C00] hover:bg-[#FF9E1F] text-white',
-        secondaryBtn: 'bg-[#193154] hover:bg-[#22406B] text-[#EFF6FF] border-[#274875]',
-        editBtn: 'bg-[#0E1F38] hover:bg-[#162D4F] text-[#38BDF8] border-[#0EA5E9]/60',
-        progressFill: 'bg-[#FF8C00]',
-      };
-    case 'system': {
-      const isLight =
-        typeof document !== 'undefined' && !document.documentElement.classList.contains('dark');
-      if (isLight) {
-        return {
-          cardBg: 'bg-white',
-          cardBorder: 'border-[#FF8C00]/75',
-          titleText: 'text-[#0F172A]',
-          bodyText: 'text-[#334155]',
-          mutedText: 'text-[#64748B]',
-          accentText: 'text-[#FF8C00]',
-          accentBg: 'bg-[#FF8C00]/10 border-[#FF8C00]/35',
-          doneBtn: 'btn-brand-submit bg-[#FF8C00] hover:bg-[#FF9E1F] text-white',
-          secondaryBtn: 'bg-[#F1F5F9] hover:bg-[#E2E8F0] text-[#0F172A] border-[#CBD5E1]',
-          editBtn: 'bg-[#F0FDFA] hover:bg-[#CCFBF1] text-[#0F766E] border-[#0D9488]/50',
-          progressFill: 'bg-[#FF8C00]',
-        };
-      }
-      return {
-        cardBg: 'bg-[#1C2126]',
-        cardBorder: 'border-[#FF8C00]/80',
-        titleText: 'text-[#F1F5F9]',
-        bodyText: 'text-[#CBD5E1]',
-        mutedText: 'text-[#94A3B8]',
-        accentText: 'text-[#FF8C00]',
-        accentBg: 'bg-[#FF8C00]/15 border-[#FF8C00]/45',
-        doneBtn: 'btn-brand-submit bg-[#FF8C00] hover:bg-[#FF9E1F] text-white',
-        secondaryBtn: 'bg-[#252C33] hover:bg-[#2F3841] text-[#F1F5F9] border-[#333D47]',
-        editBtn: 'bg-[#191E23] hover:bg-[#232A31] text-[#2DD4BF] border-[#14B8A6]/60',
-        progressFill: 'bg-[#FF8C00]',
-      };
-    }
-    case 'light-clean':
-      return {
-        cardBg: 'bg-white',
-        cardBorder: 'border-[#FF8C00]/75',
-        titleText: 'text-stone-900',
-        bodyText: 'text-stone-700',
-        mutedText: 'text-stone-500',
-        accentText: 'text-[#FF8C00]',
-        accentBg: 'bg-[#FF8C00]/10 border-[#FF8C00]/35',
-        doneBtn: 'btn-brand-submit bg-[#FF8C00] hover:bg-[#FF9E1F] text-white',
-        secondaryBtn: 'bg-stone-100 hover:bg-stone-200 text-stone-900 border-stone-300',
-        editBtn: 'bg-teal-50 hover:bg-teal-100 text-teal-800 border-teal-600/50',
-        progressFill: 'bg-[#FF8C00]',
-      };
-    case 'jade_warm_light':
-      return {
-        cardBg: 'bg-[#F7F6F0]',
-        cardBorder: 'border-[#FF8C00]/75',
-        titleText: 'text-[#202A29]',
-        bodyText: 'text-[#3D4B49]',
-        mutedText: 'text-[#5C6B68]',
-        accentText: 'text-[#FF8C00]',
-        accentBg: 'bg-[#FF8C00]/10 border-[#FF8C00]/35',
-        doneBtn: 'btn-brand-submit bg-[#FF8C00] hover:bg-[#FF9E1F] text-white',
-        secondaryBtn: 'bg-[#EFEFE8] hover:bg-[#E2E5DC] text-[#202A29] border-[#DDE1DA]',
-        editBtn: 'bg-[#DDEFEA] hover:bg-[#CBE5DF] text-[#168779] border-[#168779]/50',
-        progressFill: 'bg-[#FF8C00]',
-      };
-    case 'midnight_blue_silver':
-      return {
-        cardBg: 'bg-[#202B3A]',
-        cardBorder: 'border-[#FF8C00]/80',
-        titleText: 'text-[#F0F3F7]',
-        bodyText: 'text-[#C5D9EE]',
-        mutedText: 'text-[#9CBCE0]/80',
-        accentText: 'text-[#FF8C00]',
-        accentBg: 'bg-[#293648] border-[#FF8C00]/45',
-        doneBtn: 'btn-brand-submit bg-[#FF8C00] hover:bg-[#FF9E1F] text-white',
-        secondaryBtn: 'bg-[#172130] hover:bg-[#293648] text-[#F0F3F7] border-[#39475A]',
-        editBtn: 'bg-[#293648] hover:bg-[#34445B] text-[#C5D9EE] border-[#9CBCE0]/60',
-        progressFill: 'bg-[#FF8C00]',
-      };
-    case 'sketch-contrast':
-      return {
-        cardBg: 'bg-zinc-950',
-        cardBorder: 'border-[#FF8C00] border-dashed',
-        titleText: 'text-white',
-        bodyText: 'text-zinc-300',
-        mutedText: 'text-zinc-400',
-        accentText: 'text-[#FF8C00]',
-        accentBg: 'bg-zinc-900 border-[#FF8C00]/50 border-dashed',
-        doneBtn: 'btn-brand-submit bg-[#FF8C00] hover:bg-[#FF9E1F] text-white border border-[#FF8C00]',
-        secondaryBtn: 'bg-zinc-900 hover:bg-zinc-800 text-teal-300 border-dashed border-teal-500/60',
-        editBtn: 'bg-zinc-900 hover:bg-zinc-800 text-white border-dashed border-white/70',
-        progressFill: 'bg-[#FF8C00]',
-      };
-    case 'monoline_carbon':
-      return {
-        cardBg: 'bg-[#11161F]',
-        cardBorder: 'border-[#1E293B]',
-        titleText: 'text-[#F1F5F9]',
-        bodyText: 'text-[#F1F5F9]',
-        mutedText: 'text-[#94A3B8]',
-        accentText: 'text-[#F1F5F9]',
-        accentBg: 'bg-[#080A0F] border-[#1E293B]',
-        doneBtn: 'btn-brand-submit bg-[#F1F5F9] hover:bg-white text-[#080A0F]',
-        secondaryBtn: 'bg-[#080A0F] hover:bg-[#1E293B] text-[#F1F5F9] border-[#1E293B]',
-        editBtn: 'bg-[#080A0F] hover:bg-[#1E293B] text-[#F1F5F9] border-[#334155]',
-        progressFill: 'bg-[#F1F5F9]',
-      };
-    case 'dark-gold':
-    default:
-      return {
-        cardBg: 'bg-[#101222]',
-        cardBorder: 'border-[#FF8C00]/80',
-        titleText: 'text-[#F3F4F8]',
-        bodyText: 'text-[#C7CBF0]',
-        mutedText: 'text-[#8A90BD]',
-        accentText: 'text-[#FF8C00]',
-        accentBg: 'bg-[#FF8C00]/15 border-[#FF8C00]/45',
-        doneBtn: 'btn-brand-submit bg-[#FF8C00] hover:bg-[#FF9E1F] text-white',
-        secondaryBtn: 'bg-[#191C33] hover:bg-[#222646] text-[#F3F4F8] border-[#282C4A]',
-        editBtn: 'bg-[#191C33] hover:bg-[#222646] text-[#818CF8] border-[#6366F1]/65',
-        progressFill: 'bg-[#FF8C00]',
-      };
-  }
-}
 
 export const AlarmModal: React.FC<AlarmModalProps> = ({
   reminder,
@@ -207,7 +59,8 @@ export const AlarmModal: React.FC<AlarmModalProps> = ({
   onMinimizedChange,
 }) => {
   const isEn = settings?.language === 'en';
-  const isMonolineCarbon = settings?.theme === 'monoline_carbon';
+  const palette = getAlertThemePalette(settings?.theme);
+  const isMonolineCarbon = palette.isMonoline;
   const [secondsLeft, setSecondsLeft] = useState<number>(60);
   const [isAudioMuted, setIsAudioMuted] = useState<boolean>(false);
   const [isMinimized, setIsMinimized] = useState<boolean>(false);
@@ -324,22 +177,6 @@ export const AlarmModal: React.FC<AlarmModalProps> = ({
   }, []);
 
   const isGeofenceAlarm = Boolean(activePrimary?.geofence?.enabled) && !isBundledMode;
-  const basePalette = getAlarmCardPalette(settings?.theme);
-  const palette: CardThemePalette = isGeofenceAlarm
-    ? {
-        cardBg: 'bg-[#04231F]',
-        cardBorder: 'border-emerald-400/90 shadow-emerald-950/80',
-        titleText: 'text-emerald-50',
-        bodyText: 'text-emerald-200/90',
-        mutedText: 'text-teal-300/80',
-        accentText: 'text-emerald-400',
-        accentBg: 'bg-emerald-500/20 border-emerald-400/60',
-        doneBtn: 'bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-black',
-        secondaryBtn: 'bg-[#083832] hover:bg-[#0D4A42] text-emerald-100 border-emerald-500/40',
-        editBtn: 'bg-[#062E29] hover:bg-[#0A4039] text-cyan-300 border-cyan-400/50',
-        progressFill: 'bg-emerald-400',
-      }
-    : basePalette;
 
   const getCategoryIcon = (cat?: string) => {
     switch (cat || activePrimary?.category) {
@@ -488,11 +325,14 @@ export const AlarmModal: React.FC<AlarmModalProps> = ({
                   e.stopPropagation();
                   handleDismiss();
                 }}
-                className={`absolute -top-1 -left-1 z-20 w-6 h-6 rounded-full flex items-center justify-center shadow-lg cursor-pointer active:scale-90 ${
-                  isMonolineCarbon
-                    ? 'bg-[#11161F] hover:bg-[#1E293B] border border-[#F1F5F9] text-[#F1F5F9]'
-                    : 'bg-rose-600 hover:bg-rose-500 border-2 border-[#FF8C00] text-white'
-                }`}
+                style={{
+                  backgroundColor: palette.bubbleCloseBg,
+                  borderColor: palette.bubbleCloseBorder,
+                  color: palette.bubbleCloseText,
+                  borderWidth: isMonolineCarbon ? '1px' : '2px',
+                  borderStyle: 'solid',
+                }}
+                className="absolute -top-1 -left-1 z-20 w-6 h-6 rounded-full flex items-center justify-center shadow-lg cursor-pointer active:scale-90 transition-transform"
                 title={isEn ? 'Close completely' : 'بستن کامل'}
                 aria-label={isEn ? 'Close completely' : 'بستن کامل'}
               >
@@ -506,18 +346,22 @@ export const AlarmModal: React.FC<AlarmModalProps> = ({
                   if (wasDraggedRef.current) return;
                   handleRestoreMinimized();
                 }}
-                className={`w-[74px] h-[78px] backdrop-blur-md flex flex-col items-center justify-between py-2 px-1.5 cursor-pointer transition-colors ${
-                  isMonolineCarbon
-                    ? 'rounded-2xl border border-[#334155] bg-[#11161F]/95 shadow-[0_10px_28px_rgba(0,0,0,0.8)] hover:border-[#F1F5F9]'
-                    : 'rounded-[24px] border-2 border-[#FF8C00] bg-gradient-to-b from-[#1F2442]/95 via-[#14172C]/95 to-[#0C0E1C]/95 shadow-[0_10px_28px_rgba(0,0,0,0.75),0_0_20px_rgba(255,140,0,0.4)] hover:border-amber-400'
+                style={{
+                  backgroundColor: palette.bubbleBg,
+                  borderColor: palette.bubbleBorder,
+                  borderWidth: isMonolineCarbon ? '1px' : '2px',
+                  borderStyle: 'solid',
+                  boxShadow: palette.cardShadow,
+                }}
+                className={`w-[74px] h-[78px] backdrop-blur-md flex flex-col items-center justify-between py-2 px-1.5 cursor-pointer transition-transform active:scale-95 ${
+                  isMonolineCarbon ? 'rounded-2xl' : 'rounded-[24px]'
                 }`}
                 title={isEn ? 'Tap to reopen full-screen alert' : 'برای باز کردن اعلان تمام‌صفحه ضربه بزنید'}
               >
               <div className="relative flex items-center justify-center">
                 <span
-                  className={`absolute -inset-1 rounded-full animate-ping ${
-                    isMonolineCarbon ? 'bg-[#F1F5F9]/20' : 'bg-[#FF8C00]/25'
-                  }`}
+                  style={{ backgroundColor: palette.pingColor }}
+                  className="absolute -inset-1 rounded-full animate-ping"
                 />
                 {isMonolineCarbon ? (
                   <svg viewBox="0 0 1024 1024" className="relative w-8 h-8" fill="none" aria-hidden="true">
@@ -548,11 +392,14 @@ export const AlarmModal: React.FC<AlarmModalProps> = ({
               </div>
 
               <span
-                className={`w-full rounded-lg border px-1 py-0.5 text-[10px] font-black truncate text-center leading-tight ${
-                  isMonolineCarbon
-                    ? 'bg-[#080A0F] border-[#1E293B] text-[#F1F5F9]'
-                    : 'bg-[#FF8C00]/25 border-[#FF8C00]/60 text-amber-200'
-                }`}
+                style={{
+                  backgroundColor: palette.bubbleBadgeBg,
+                  borderColor: palette.bubbleBadgeBorder,
+                  color: palette.bubbleBadgeText,
+                  borderWidth: '1px',
+                  borderStyle: 'solid',
+                }}
+                className="w-full rounded-lg px-1 py-0.5 text-[10px] font-black truncate text-center leading-tight"
                 dir={isEn ? 'ltr' : 'rtl'}
               >
                 {isBundledMode
@@ -575,8 +422,17 @@ export const AlarmModal: React.FC<AlarmModalProps> = ({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0, pointerEvents: 'none' }}
           transition={{ duration: 0.16, ease: 'easeOut' }}
-          className="fixed inset-0 z-[100] bg-black/85 flex items-center justify-center p-4 sm:p-6 select-none"
-          style={{ willChange: 'opacity' }}
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 sm:p-6 select-none"
+          style={{
+            willChange: 'opacity',
+            backgroundColor: palette.backdropBg,
+            ...(palette.backdropDotGrid
+              ? {
+                  backgroundImage: 'radial-gradient(#141923 1.25px, transparent 1.25px)',
+                  backgroundSize: '16px 16px',
+                }
+              : {}),
+          }}
           dir={isEn ? 'ltr' : 'rtl'}
         >
           <motion.div
@@ -584,15 +440,27 @@ export const AlarmModal: React.FC<AlarmModalProps> = ({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 12, scale: 0.97 }}
             transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-            style={{ willChange: 'transform, opacity' }}
+            style={{
+              willChange: 'transform, opacity',
+              backgroundColor: palette.cardBg,
+              borderColor: palette.cardBorder,
+              borderWidth: isMonolineCarbon ? '1px' : '2px',
+              borderStyle: 'solid',
+              boxShadow: palette.cardShadow,
+            }}
             onClick={(e) => e.stopPropagation()}
-            className={`w-full max-w-md rounded-3xl border-2 ${palette.cardBg} ${palette.cardBorder} shadow-2xl overflow-hidden transition-colors`}
+            className={`w-full max-w-md overflow-hidden transition-colors ${
+              isMonolineCarbon ? 'rounded-2xl' : 'rounded-3xl'
+            }`}
           >
             {/* 1-Minute Audio Ringing Progress Bar */}
-            <div className="w-full h-1.5 bg-black/30 overflow-hidden">
+            <div style={{ backgroundColor: palette.progressTrackBg }} className="w-full h-1.5 overflow-hidden">
               <div
-                className={`h-full transition-all duration-1000 ease-linear ${palette.progressFill}`}
-                style={{ width: `${Math.max(0, (secondsLeft / 60) * 100)}%` }}
+                className="h-full transition-all duration-1000 ease-linear"
+                style={{
+                  width: `${Math.max(0, (secondsLeft / 60) * 100)}%`,
+                  backgroundColor: palette.progressFillBg,
+                }}
               />
             </div>
 
@@ -606,7 +474,14 @@ export const AlarmModal: React.FC<AlarmModalProps> = ({
                     e.stopPropagation();
                     handleDismiss();
                   }}
-                  className="w-8 h-8 rounded-xl bg-rose-500/15 hover:bg-rose-500/30 border border-rose-500/45 text-rose-200 flex items-center justify-center shrink-0 transition-all cursor-pointer active:scale-90"
+                  style={{
+                    backgroundColor: palette.closeBtnBg,
+                    borderColor: palette.closeBtnBorder,
+                    color: palette.closeBtnText,
+                    borderWidth: '1px',
+                    borderStyle: 'solid',
+                  }}
+                  className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0 transition-all cursor-pointer active:scale-90"
                   title={isEn ? 'Close completely' : 'بستن کامل'}
                   aria-label={isEn ? 'Close completely' : 'بستن کامل'}
                 >
@@ -619,8 +494,17 @@ export const AlarmModal: React.FC<AlarmModalProps> = ({
                   dir={isEn ? 'ltr' : 'rtl'}
                 >
                   {isBundledMode ? (
-                    <span className="inline-flex items-center gap-1 px-2 py-1 rounded-xl bg-emerald-500/20 border border-emerald-400/50 text-emerald-300 text-[11px] font-black">
-                      <Layers className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                    <span
+                      style={{
+                        backgroundColor: palette.badgeBg,
+                        borderColor: palette.badgeBorder,
+                        color: palette.badgeText,
+                        borderWidth: '1px',
+                        borderStyle: 'solid',
+                      }}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-xl text-[11px] font-black"
+                    >
+                      <Layers style={{ color: palette.accentColor }} className="w-3.5 h-3.5 shrink-0" />
                       <span>
                         {isEn
                           ? `${bundledReminders.length} Simultaneous`
@@ -628,14 +512,17 @@ export const AlarmModal: React.FC<AlarmModalProps> = ({
                       </span>
                     </span>
                   ) : (
-                    <span className={`inline-flex items-center gap-1 text-xs font-extrabold truncate ${palette.accentText}`}>
+                    <span
+                      style={{ color: palette.accentColor }}
+                      className="inline-flex items-center gap-1 text-xs font-extrabold truncate"
+                    >
                       {isGeofenceAlarm
                         ? isEn
-                          ? '📡 Geofence Radar'
-                          : '📡 رادار حصار مکانی'
+                          ? `${isMonolineCarbon ? '' : '📡 '}Geofence Radar`
+                          : `${isMonolineCarbon ? '' : '📡 '}رادار حصار مکانی`
                         : isEn
-                        ? '🔔 YAAD Reminder'
-                        : '🔔 یادآور هوشمند یاد'}
+                        ? `${isMonolineCarbon ? '' : '🔔 '}YAAD Reminder`
+                        : `${isMonolineCarbon ? '' : '🔔 '}یادآور هوشمند یاد`}
                     </span>
                   )}
 
@@ -646,10 +533,15 @@ export const AlarmModal: React.FC<AlarmModalProps> = ({
                       handleMuteAudio();
                     }}
                     disabled={isAudioMuted}
-                    className={`px-2 py-1 rounded-xl border text-[11px] font-bold transition-all cursor-pointer flex items-center gap-1 shrink-0 ${
-                      isAudioMuted
-                        ? 'border-stone-600/40 bg-stone-800/40 text-stone-400 cursor-default'
-                        : 'border-amber-500/50 bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 active:scale-95'
+                    style={{
+                      backgroundColor: isAudioMuted ? palette.muteDisabledBg : palette.muteActiveBg,
+                      borderColor: isAudioMuted ? palette.muteDisabledBorder : palette.muteActiveBorder,
+                      color: isAudioMuted ? palette.muteDisabledText : palette.muteActiveText,
+                      borderWidth: '1px',
+                      borderStyle: 'solid',
+                    }}
+                    className={`px-2 py-1 rounded-xl text-[11px] font-bold transition-all flex items-center gap-1 shrink-0 ${
+                      isAudioMuted ? 'cursor-default' : 'cursor-pointer active:scale-95'
                     }`}
                   >
                     {isAudioMuted ? (
@@ -673,7 +565,14 @@ export const AlarmModal: React.FC<AlarmModalProps> = ({
                     e.stopPropagation();
                     handleMinimize();
                   }}
-                  className="w-8 h-8 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/30 border border-emerald-400/50 text-emerald-200 flex items-center justify-center shrink-0 transition-all cursor-pointer active:scale-90"
+                  style={{
+                    backgroundColor: palette.minBtnBg,
+                    borderColor: palette.minBtnBorder,
+                    color: palette.minBtnText,
+                    borderWidth: '1px',
+                    borderStyle: 'solid',
+                  }}
+                  className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0 transition-all cursor-pointer active:scale-90"
                   title={isEn ? 'Minimize temporarily' : 'مینیمایز (بستن موقت)'}
                   aria-label={isEn ? 'Minimize temporarily' : 'مینیمایز (بستن موقت)'}
                 >
@@ -684,7 +583,15 @@ export const AlarmModal: React.FC<AlarmModalProps> = ({
               {isBundledMode ? (
                 /* BUNDLED / GROUPED SIMULTANEOUS REMINDERS VIEW */
                 <>
-                  <div className="flex items-center justify-between gap-3 px-3 py-2 rounded-2xl bg-stone-950/60 border border-stone-800">
+                  <div
+                    style={{
+                      backgroundColor: palette.innerBoxBg,
+                      borderColor: palette.innerBoxBorder,
+                      borderWidth: '1px',
+                      borderStyle: 'solid',
+                    }}
+                    className="flex items-center justify-between gap-3 px-3 py-2 rounded-2xl"
+                  >
                     <div className="flex items-center gap-2.5 min-w-0">
                       {isMonolineCarbon ? (
                         <svg viewBox="0 0 1024 1024" className="w-9 h-9 shrink-0" fill="none" aria-hidden="true">
@@ -713,12 +620,12 @@ export const AlarmModal: React.FC<AlarmModalProps> = ({
                         />
                       )}
                       <div className="min-w-0">
-                        <p className={`text-xs sm:text-sm font-black truncate ${palette.titleText}`}>
+                        <p style={{ color: palette.titleColor }} className="text-xs sm:text-sm font-black truncate">
                           {isEn
                             ? 'Bundled Reminders Alert'
                             : 'ادغام هوشمند یادآورهای همزمان'}
                         </p>
-                        <p className={`text-[11px] font-bold truncate ${palette.mutedText}`}>
+                        <p style={{ color: palette.mutedColor }} className="text-[11px] font-bold truncate">
                           {dateFormatted}
                         </p>
                       </div>
@@ -732,30 +639,51 @@ export const AlarmModal: React.FC<AlarmModalProps> = ({
                       return (
                         <div
                           key={item.id}
-                          className="p-3.5 rounded-2xl bg-stone-950/80 border border-stone-800 hover:border-emerald-500/40 transition-all space-y-2.5"
+                          style={{
+                            backgroundColor: idx === 0 ? palette.subCardTopBg : palette.subCardBg,
+                            borderColor: idx === 0 ? palette.accentColor : palette.subCardBorder,
+                            borderWidth: '1px',
+                            borderStyle: 'solid',
+                          }}
+                          className="p-3.5 rounded-2xl transition-all space-y-2.5"
                         >
                           <div className="flex items-start justify-between gap-2">
                             <div className="min-w-0 flex-1">
-                              <div className="flex items-center gap-1.5 text-[11px] font-bold text-emerald-400 mb-1">
-                                <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-500/30 font-mono">
+                              <div className="flex items-center gap-1.5 text-[11px] font-bold mb-1">
+                                <span
+                                  style={{
+                                    backgroundColor: palette.badgeBg,
+                                    borderColor: palette.badgeBorder,
+                                    color: palette.badgeText,
+                                    borderWidth: '1px',
+                                    borderStyle: 'solid',
+                                  }}
+                                  className="px-1.5 py-0.5 rounded-md font-mono"
+                                >
                                   #{isEn ? idx + 1 : toPersianDigits(idx + 1)}
                                 </span>
-                                <span className="inline-flex items-center gap-1 text-stone-300">
+                                <span style={{ color: palette.mutedColor }} className="inline-flex items-center gap-1">
                                   {getCategoryIcon(item.category)}
                                   <span>{itemTime}</span>
                                 </span>
                                 {item.recurrence && item.recurrence !== 'none' && (
-                                  <span className="inline-flex items-center gap-0.5 text-indigo-300">
+                                  <span style={{ color: palette.accentColor }} className="inline-flex items-center gap-0.5">
                                     <Repeat className="w-3 h-3" />
                                     <span>{getRecurrenceLabel(item, isEn ? 'en' : 'fa')}</span>
                                   </span>
                                 )}
                               </div>
-                              <h3 className="text-sm sm:text-base font-black text-white leading-snug break-words">
+                              <h3
+                                style={{ color: palette.titleColor }}
+                                className="text-sm sm:text-base font-black leading-snug break-words"
+                              >
                                 {item.title}
                               </h3>
                               {item.description && (
-                                <p className="text-xs text-stone-300 mt-1 line-clamp-2 leading-relaxed">
+                                <p
+                                  style={{ color: palette.bodyColor }}
+                                  className="text-xs mt-1 line-clamp-2 leading-relaxed"
+                                >
                                   {item.description}
                                 </p>
                               )}
@@ -771,7 +699,11 @@ export const AlarmModal: React.FC<AlarmModalProps> = ({
                                   e.stopPropagation();
                                   handleCompleteSingle(item.id);
                                 }}
-                                className="py-1.5 px-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs flex items-center justify-center gap-1 cursor-pointer active:scale-95 transition-all"
+                                style={{
+                                  backgroundColor: palette.doneBtnBg,
+                                  color: palette.doneBtnText,
+                                }}
+                                className="py-1.5 px-2 rounded-xl font-black text-xs flex items-center justify-center gap-1 cursor-pointer active:scale-95 transition-all"
                               >
                                 <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
                                 <span className="truncate">{isEn ? 'Done' : 'انجام شد'}</span>
@@ -783,7 +715,14 @@ export const AlarmModal: React.FC<AlarmModalProps> = ({
                                   e.stopPropagation();
                                   handleEditItem(item);
                                 }}
-                                className="py-1.5 px-2 rounded-xl bg-stone-900 hover:bg-stone-800 text-indigo-300 border border-indigo-500/40 font-bold text-xs flex items-center justify-center gap-1 cursor-pointer active:scale-95 transition-all"
+                                style={{
+                                  backgroundColor: palette.editBtnBg,
+                                  borderColor: palette.editBtnBorder,
+                                  color: palette.editBtnText,
+                                  borderWidth: '1px',
+                                  borderStyle: 'solid',
+                                }}
+                                className="py-1.5 px-2 rounded-xl font-bold text-xs flex items-center justify-center gap-1 cursor-pointer active:scale-95 transition-all"
                               >
                                 <Edit2 className="w-3.5 h-3.5 shrink-0" />
                                 <span className="truncate">{isEn ? 'Edit' : 'ویرایش'}</span>
@@ -802,10 +741,15 @@ export const AlarmModal: React.FC<AlarmModalProps> = ({
                                       stepBundledItemSnoozeMinutes(item.id, -5);
                                     }}
                                     aria-label={isEn ? 'Decrease snooze by 5 minutes' : 'کاهش ۵ دقیقه‌ای تعویق'}
-                                    className={`w-9 shrink-0 py-1.5 rounded-xl bg-stone-800 border border-stone-700 text-amber-300 font-black text-sm leading-none flex items-center justify-center transition-all ${
-                                      itemSnoozeMins <= 5
-                                        ? 'opacity-40 cursor-not-allowed'
-                                        : 'hover:bg-stone-700 cursor-pointer active:scale-95'
+                                    style={{
+                                      backgroundColor: palette.secondaryBtnBg,
+                                      borderColor: palette.secondaryBtnBorder,
+                                      color: palette.secondaryBtnText,
+                                      borderWidth: '1px',
+                                      borderStyle: 'solid',
+                                    }}
+                                    className={`w-9 shrink-0 py-1.5 rounded-xl font-black text-sm leading-none flex items-center justify-center transition-all ${
+                                      itemSnoozeMins <= 5 ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer active:scale-95'
                                     }`}
                                   >
                                     −
@@ -817,9 +761,16 @@ export const AlarmModal: React.FC<AlarmModalProps> = ({
                                       handlePostponeSingle(item.id, itemSnoozeMins);
                                     }}
                                     dir={isEn ? 'ltr' : 'rtl'}
-                                    className="flex-1 min-w-0 py-1.5 px-2 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-200 border-2 border-[#CBD5E1] shadow-[0_0_0_1px_rgba(203,213,225,0.28)] font-bold text-xs flex items-center justify-center gap-1 cursor-pointer active:scale-95 transition-all"
+                                    style={{
+                                      backgroundColor: palette.secondaryBtnBg,
+                                      borderColor: palette.snoozeBtnBorder,
+                                      color: palette.secondaryBtnText,
+                                      borderWidth: isMonolineCarbon ? '1px' : '2px',
+                                      borderStyle: 'solid',
+                                    }}
+                                    className="flex-1 min-w-0 py-1.5 px-2 rounded-xl font-bold text-xs flex items-center justify-center gap-1 cursor-pointer active:scale-95 transition-all"
                                   >
-                                    <Clock className="w-3.5 h-3.5 shrink-0 text-amber-400" />
+                                    <Clock style={{ color: palette.accentColor }} className="w-3.5 h-3.5 shrink-0" />
                                     <span className="truncate">
                                       {isEn
                                         ? `Snooze ${itemSnoozeMins}m`
@@ -834,10 +785,15 @@ export const AlarmModal: React.FC<AlarmModalProps> = ({
                                       stepBundledItemSnoozeMinutes(item.id, 5);
                                     }}
                                     aria-label={isEn ? 'Increase snooze by 5 minutes' : 'افزایش ۵ دقیقه‌ای تعویق'}
-                                    className={`w-9 shrink-0 py-1.5 rounded-xl bg-stone-800 border border-stone-700 text-amber-300 font-black text-sm leading-none flex items-center justify-center transition-all ${
-                                      itemSnoozeMins >= 120
-                                        ? 'opacity-40 cursor-not-allowed'
-                                        : 'hover:bg-stone-700 cursor-pointer active:scale-95'
+                                    style={{
+                                      backgroundColor: palette.secondaryBtnBg,
+                                      borderColor: palette.secondaryBtnBorder,
+                                      color: palette.secondaryBtnText,
+                                      borderWidth: '1px',
+                                      borderStyle: 'solid',
+                                    }}
+                                    className={`w-9 shrink-0 py-1.5 rounded-xl font-black text-sm leading-none flex items-center justify-center transition-all ${
+                                      itemSnoozeMins >= 120 ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer active:scale-95'
                                     }`}
                                   >
                                     +
@@ -854,7 +810,8 @@ export const AlarmModal: React.FC<AlarmModalProps> = ({
                   {/* Master Batch Actions for All Bundled Reminders */}
                   <div
                     onClick={(e) => e.stopPropagation()}
-                    className="space-y-2 pt-1 border-t border-stone-800/80"
+                    style={{ borderTopColor: palette.subCardBorder }}
+                    className="space-y-2 pt-2 border-t"
                   >
                     <button
                       type="button"
@@ -862,7 +819,11 @@ export const AlarmModal: React.FC<AlarmModalProps> = ({
                         e.stopPropagation();
                         handleCompleteAllBundled();
                       }}
-                      className={`w-full min-h-[48px] py-2.5 px-4 rounded-2xl font-black text-sm sm:text-base transition-all cursor-pointer active:scale-95 flex items-center justify-center gap-2 shadow-lg ${palette.doneBtn}`}
+                      style={{
+                        backgroundColor: palette.doneBtnBg,
+                        color: palette.doneBtnText,
+                      }}
+                      className="w-full min-h-[48px] py-2.5 px-4 rounded-2xl font-black text-sm sm:text-base transition-all cursor-pointer active:scale-95 flex items-center justify-center gap-2 shadow-lg"
                     >
                       <CheckCircle2 className="w-5 h-5 shrink-0" />
                       <span className="truncate">
@@ -881,10 +842,15 @@ export const AlarmModal: React.FC<AlarmModalProps> = ({
                           setBatchSnoozeMinutes((prev) => Math.max(5, prev - 5));
                         }}
                         aria-label={isEn ? 'Decrease snooze all by 5 minutes' : 'کاهش ۵ دقیقه‌ای تعویق همه'}
-                        className={`w-11 shrink-0 min-h-[44px] rounded-2xl font-black text-base border leading-none flex items-center justify-center transition-all ${palette.secondaryBtn} ${
-                          batchSnoozeMinutes <= 5
-                            ? 'opacity-40 cursor-not-allowed'
-                            : 'cursor-pointer active:scale-95'
+                        style={{
+                          backgroundColor: palette.secondaryBtnBg,
+                          borderColor: palette.secondaryBtnBorder,
+                          color: palette.secondaryBtnText,
+                          borderWidth: '1px',
+                          borderStyle: 'solid',
+                        }}
+                        className={`w-11 shrink-0 min-h-[44px] rounded-2xl font-black text-base leading-none flex items-center justify-center transition-all ${
+                          batchSnoozeMinutes <= 5 ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer active:scale-95'
                         }`}
                       >
                         −
@@ -896,7 +862,14 @@ export const AlarmModal: React.FC<AlarmModalProps> = ({
                           handlePostponeAllBundled(batchSnoozeMinutes);
                         }}
                         dir={isEn ? 'ltr' : 'rtl'}
-                        className={`flex-1 min-w-0 min-h-[44px] py-2 px-3 rounded-2xl font-bold text-xs sm:text-sm border-2 transition-all cursor-pointer active:scale-95 flex items-center justify-center gap-1.5 ${palette.secondaryBtn} !border-[#CBD5E1] shadow-[0_0_0_1px_rgba(203,213,225,0.28)]`}
+                        style={{
+                          backgroundColor: palette.secondaryBtnBg,
+                          borderColor: palette.snoozeBtnBorder,
+                          color: palette.secondaryBtnText,
+                          borderWidth: isMonolineCarbon ? '1px' : '2px',
+                          borderStyle: 'solid',
+                        }}
+                        className="flex-1 min-w-0 min-h-[44px] py-2 px-3 rounded-2xl font-bold text-xs sm:text-sm transition-all cursor-pointer active:scale-95 flex items-center justify-center gap-1.5"
                       >
                         <Clock className="w-4 h-4 shrink-0" />
                         <span className="truncate">
@@ -913,10 +886,15 @@ export const AlarmModal: React.FC<AlarmModalProps> = ({
                           setBatchSnoozeMinutes((prev) => Math.min(120, prev + 5));
                         }}
                         aria-label={isEn ? 'Increase snooze all by 5 minutes' : 'افزایش ۵ دقیقه‌ای تعویق همه'}
-                        className={`w-11 shrink-0 min-h-[44px] rounded-2xl font-black text-base border leading-none flex items-center justify-center transition-all ${palette.secondaryBtn} ${
-                          batchSnoozeMinutes >= 120
-                            ? 'opacity-40 cursor-not-allowed'
-                            : 'cursor-pointer active:scale-95'
+                        style={{
+                          backgroundColor: palette.secondaryBtnBg,
+                          borderColor: palette.secondaryBtnBorder,
+                          color: palette.secondaryBtnText,
+                          borderWidth: '1px',
+                          borderStyle: 'solid',
+                        }}
+                        className={`w-11 shrink-0 min-h-[44px] rounded-2xl font-black text-base leading-none flex items-center justify-center transition-all ${
+                          batchSnoozeMinutes >= 120 ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer active:scale-95'
                         }`}
                       >
                         +
@@ -930,14 +908,19 @@ export const AlarmModal: React.FC<AlarmModalProps> = ({
                   {/* Centered Pulsing App Emblem */}
                   <div className="flex flex-col items-center justify-center pt-1 pb-1">
                     {isGeofenceAlarm ? (
-                      <div className={`relative w-20 h-20 rounded-3xl border flex items-center justify-center shrink-0 overflow-visible shadow-xl ${
-                        isMonolineCarbon
-                          ? 'border-[#1E293B] bg-[#080A0F]'
-                          : 'border-2 border-emerald-400/80 bg-[#073831] shadow-emerald-950/90'
-                      }`}>
-                        <span className={`animate-ping absolute inline-flex h-full w-full rounded-3xl opacity-25 ${
-                          isMonolineCarbon ? 'bg-[#F1F5F9]' : 'bg-emerald-400'
-                        }`} />
+                      <div
+                        style={{
+                          backgroundColor: palette.badgeBg,
+                          borderColor: palette.accentColor,
+                          borderWidth: isMonolineCarbon ? '1px' : '2px',
+                          borderStyle: 'solid',
+                        }}
+                        className="relative w-20 h-20 rounded-3xl flex items-center justify-center shrink-0 overflow-visible shadow-xl"
+                      >
+                        <span
+                          style={{ backgroundColor: palette.pingColor }}
+                          className="animate-ping absolute inline-flex h-full w-full rounded-3xl"
+                        />
                         {isMonolineCarbon ? (
                           <svg viewBox="0 0 1024 1024" className="relative z-10 w-12 h-12" fill="none" aria-hidden="true">
                             <path
@@ -974,21 +957,34 @@ export const AlarmModal: React.FC<AlarmModalProps> = ({
                             repeat: Infinity,
                             ease: 'easeInOut',
                           }}
-                          className={`absolute -top-2 -right-2 z-20 w-7 h-7 rounded-full border-2 flex items-center justify-center ${
-                            isMonolineCarbon
-                              ? 'bg-[#11161F] border-[#F1F5F9] shadow-md'
-                              : 'bg-emerald-500 border-white shadow-[0_0_12px_rgba(16,185,129,0.95)]'
-                          }`}
+                          style={{
+                            backgroundColor: palette.doneBtnBg,
+                            borderColor: palette.cardBg,
+                            color: palette.doneBtnText,
+                            borderWidth: '2px',
+                            borderStyle: 'solid',
+                          }}
+                          className="absolute -top-2 -right-2 z-20 w-7 h-7 rounded-full flex items-center justify-center shadow-md"
                         >
-                          <MapPin className={`w-4 h-4 ${isMonolineCarbon ? 'text-[#F1F5F9]' : 'text-stone-950 fill-stone-950'}`} />
+                          <MapPin className="w-4 h-4" />
                         </motion.div>
                       </div>
                     ) : (
                       <div
-                        className={`relative w-20 h-20 rounded-3xl border-2 flex items-center justify-center shrink-0 overflow-visible shadow-xl ${palette.accentBg} ${palette.accentText}`}
+                        style={{
+                          backgroundColor: palette.badgeBg,
+                          borderColor: palette.accentColor,
+                          color: palette.accentColor,
+                          borderWidth: isMonolineCarbon ? '1px' : '2px',
+                          borderStyle: 'solid',
+                        }}
+                        className="relative w-20 h-20 rounded-3xl flex items-center justify-center shrink-0 overflow-visible shadow-xl"
                       >
                         {!isAudioMuted && (
-                          <span className="animate-ping absolute inline-flex h-full w-full rounded-3xl opacity-25 bg-current" />
+                          <span
+                            style={{ backgroundColor: palette.pingColor }}
+                            className="animate-ping absolute inline-flex h-full w-full rounded-3xl"
+                          />
                         )}
                         {isMonolineCarbon ? (
                           <svg viewBox="0 0 1024 1024" className="relative z-10 w-12 h-12" fill="none" aria-hidden="true">
@@ -1023,20 +1019,26 @@ export const AlarmModal: React.FC<AlarmModalProps> = ({
                   {/* Main Reminder Content */}
                   <div className="space-y-2.5 text-center">
                     <div
-                      className={`px-4 py-3.5 rounded-2xl border ${
-                        isMonolineCarbon
-                          ? 'border-[#1E293B] bg-[#080A0F]'
-                          : isGeofenceAlarm
-                          ? 'border-emerald-400/50 bg-emerald-500/15'
-                          : 'border-[#FF8C00]/45 bg-[#FF8C00]/12'
-                      }`}
+                      style={{
+                        backgroundColor: palette.innerBoxBg,
+                        borderColor: palette.accentColor,
+                        borderWidth: '1px',
+                        borderStyle: 'solid',
+                      }}
+                      className="px-4 py-3.5 rounded-2xl"
                     >
-                      <h2 className={`text-xl sm:text-2xl font-black tracking-tight leading-snug ${palette.titleText}`}>
+                      <h2
+                        style={{ color: palette.titleColor }}
+                        className="text-xl sm:text-2xl font-black tracking-tight leading-snug"
+                      >
                         {activePrimary.title}
                       </h2>
                     </div>
 
-                    <div className={`text-xs sm:text-sm font-bold ${palette.mutedText} flex items-center justify-center gap-2 flex-wrap`}>
+                    <div
+                      style={{ color: palette.mutedColor }}
+                      className="text-xs sm:text-sm font-bold flex items-center justify-center gap-2 flex-wrap"
+                    >
                       <span>{dateFormatted}</span>
                       {activePrimary.recurrence && activePrimary.recurrence !== 'none' && (
                         <>
@@ -1050,7 +1052,10 @@ export const AlarmModal: React.FC<AlarmModalProps> = ({
                     </div>
 
                     {activePrimary.description && (
-                      <p className={`text-xs sm:text-sm font-medium leading-relaxed pt-1 ${palette.bodyText}`}>
+                      <p
+                        style={{ color: palette.bodyColor }}
+                        className="text-xs sm:text-sm font-medium leading-relaxed pt-1"
+                      >
                         {activePrimary.description}
                       </p>
                     )}
@@ -1067,7 +1072,14 @@ export const AlarmModal: React.FC<AlarmModalProps> = ({
                               activePrimary.geofence?.locationName || activePrimary.title
                             );
                           }}
-                          className="w-full mt-2 min-h-[42px] py-2.5 px-3 rounded-xl font-bold text-xs sm:text-sm border border-sky-400/50 bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 transition-all cursor-pointer active:scale-95 flex items-center justify-center gap-1.5"
+                          style={{
+                            backgroundColor: palette.directionsBtnBg,
+                            borderColor: palette.directionsBtnBorder,
+                            color: palette.directionsBtnText,
+                            borderWidth: '1px',
+                            borderStyle: 'solid',
+                          }}
+                          className="w-full mt-2 min-h-[42px] py-2.5 px-3 rounded-xl font-bold text-xs sm:text-sm transition-all cursor-pointer active:scale-95 flex items-center justify-center gap-1.5"
                         >
                           <Navigation className="w-4 h-4 shrink-0" />
                           <span>{isEn ? 'Directions in Google Maps' : 'مسیریابی در گوگل‌مپ'}</span>
@@ -1087,7 +1099,11 @@ export const AlarmModal: React.FC<AlarmModalProps> = ({
                         e.stopPropagation();
                         handleCompleteSingle(activePrimary.id);
                       }}
-                      className={`w-full min-h-[50px] py-3 px-4 rounded-2xl font-black text-sm sm:text-base transition-all cursor-pointer active:scale-95 flex items-center justify-center gap-2 shadow-lg ${palette.doneBtn}`}
+                      style={{
+                        backgroundColor: palette.doneBtnBg,
+                        color: palette.doneBtnText,
+                      }}
+                      className="w-full min-h-[50px] py-3 px-4 rounded-2xl font-black text-sm sm:text-base transition-all cursor-pointer active:scale-95 flex items-center justify-center gap-2 shadow-lg"
                     >
                       <CheckCircle2 className="w-5 h-5 shrink-0" />
                       <span className="truncate">{isEn ? 'Done' : 'انجام شد'}</span>
@@ -1103,10 +1119,15 @@ export const AlarmModal: React.FC<AlarmModalProps> = ({
                           setSingleSnoozeMinutes((prev) => Math.max(5, prev - 5));
                         }}
                         aria-label={isEn ? 'Decrease snooze by 5 minutes' : 'کاهش ۵ دقیقه‌ای تعویق'}
-                        className={`w-11 shrink-0 min-h-[46px] rounded-2xl font-black text-base border leading-none flex items-center justify-center transition-all ${palette.secondaryBtn} ${
-                          singleSnoozeMinutes <= 5
-                            ? 'opacity-40 cursor-not-allowed'
-                            : 'cursor-pointer active:scale-95'
+                        style={{
+                          backgroundColor: palette.secondaryBtnBg,
+                          borderColor: palette.secondaryBtnBorder,
+                          color: palette.secondaryBtnText,
+                          borderWidth: '1px',
+                          borderStyle: 'solid',
+                        }}
+                        className={`w-11 shrink-0 min-h-[46px] rounded-2xl font-black text-base leading-none flex items-center justify-center transition-all ${
+                          singleSnoozeMinutes <= 5 ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer active:scale-95'
                         }`}
                       >
                         −
@@ -1118,7 +1139,14 @@ export const AlarmModal: React.FC<AlarmModalProps> = ({
                           handlePostponeSingle(activePrimary.id, singleSnoozeMinutes);
                         }}
                         dir={isEn ? 'ltr' : 'rtl'}
-                        className={`flex-1 min-w-0 min-h-[46px] py-2.5 px-3 rounded-2xl font-bold text-xs sm:text-sm border-2 transition-all cursor-pointer active:scale-95 flex items-center justify-center gap-1.5 ${palette.secondaryBtn} !border-[#CBD5E1] shadow-[0_0_0_1px_rgba(203,213,225,0.28)]`}
+                        style={{
+                          backgroundColor: palette.secondaryBtnBg,
+                          borderColor: palette.snoozeBtnBorder,
+                          color: palette.secondaryBtnText,
+                          borderWidth: isMonolineCarbon ? '1px' : '2px',
+                          borderStyle: 'solid',
+                        }}
+                        className="flex-1 min-w-0 min-h-[46px] py-2.5 px-3 rounded-2xl font-bold text-xs sm:text-sm transition-all cursor-pointer active:scale-95 flex items-center justify-center gap-1.5"
                       >
                         <Clock className="w-4 h-4 shrink-0" />
                         <span className="truncate">
@@ -1135,10 +1163,15 @@ export const AlarmModal: React.FC<AlarmModalProps> = ({
                           setSingleSnoozeMinutes((prev) => Math.min(120, prev + 5));
                         }}
                         aria-label={isEn ? 'Increase snooze by 5 minutes' : 'افزایش ۵ دقیقه‌ای تعویق'}
-                        className={`w-11 shrink-0 min-h-[46px] rounded-2xl font-black text-base border leading-none flex items-center justify-center transition-all ${palette.secondaryBtn} ${
-                          singleSnoozeMinutes >= 120
-                            ? 'opacity-40 cursor-not-allowed'
-                            : 'cursor-pointer active:scale-95'
+                        style={{
+                          backgroundColor: palette.secondaryBtnBg,
+                          borderColor: palette.secondaryBtnBorder,
+                          color: palette.secondaryBtnText,
+                          borderWidth: '1px',
+                          borderStyle: 'solid',
+                        }}
+                        className={`w-11 shrink-0 min-h-[46px] rounded-2xl font-black text-base leading-none flex items-center justify-center transition-all ${
+                          singleSnoozeMinutes >= 120 ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer active:scale-95'
                         }`}
                       >
                         +
@@ -1152,7 +1185,14 @@ export const AlarmModal: React.FC<AlarmModalProps> = ({
                         e.stopPropagation();
                         handleEditItem(activePrimary);
                       }}
-                      className={`w-full min-h-[46px] py-2.5 px-3 rounded-2xl font-bold text-xs sm:text-sm border transition-all cursor-pointer active:scale-95 flex items-center justify-center gap-1.5 ${palette.editBtn}`}
+                      style={{
+                        backgroundColor: palette.editBtnBg,
+                        borderColor: palette.editBtnBorder,
+                        color: palette.editBtnText,
+                        borderWidth: '1px',
+                        borderStyle: 'solid',
+                      }}
+                      className="w-full min-h-[46px] py-2.5 px-3 rounded-2xl font-bold text-xs sm:text-sm transition-all cursor-pointer active:scale-95 flex items-center justify-center gap-1.5"
                     >
                       <Edit2 className="w-4 h-4 shrink-0" />
                       <span className="truncate">{isEn ? 'Edit' : 'ویرایش'}</span>

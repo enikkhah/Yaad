@@ -3273,6 +3273,20 @@ const patchedPluginLoad = `        // YAAD clean foreground state, WebView confi
                         }
                         applySystemBarsOnUiThread(statusHex, navHex, lightIcons)
                     }
+
+                    @android.webkit.JavascriptInterface
+                    fun setAppTheme(themeName: String) {
+                        try {
+                            val cleaned = themeName.trim()
+                            if (cleaned.isNotEmpty()) {
+                                context.getSharedPreferences("yaad_ui_prefs", Context.MODE_PRIVATE)
+                                    .edit()
+                                    .putString("active_theme", cleaned)
+                                    .apply()
+                            }
+                        } catch (e: Exception) {
+                        }
+                    }
                 }, "YaadSystemBarsBridge")
                 applySavedSystemBars()
             }
@@ -6535,11 +6549,14 @@ import android.content.IntentFilter
 import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorFilter
+import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.media.AudioAttributes
 import android.media.AudioManager
@@ -6625,6 +6642,7 @@ class YaadAlarmPopupActivity : Activity() {
     private var floatingBubbleX: Int = -1
     private var floatingBubbleY: Int = -1
     private var floatingBubbleDistanceTv: TextView? = null
+    private var currentPalette: ThemePalette? = null
 
     private val releaseScreenKeepAwakeRunnable = Runnable {
         expireScreenKeepAwakeWindowOnly()
@@ -6642,20 +6660,70 @@ class YaadAlarmPopupActivity : Activity() {
     }
 
     data class ThemePalette(
+        val isDark: Boolean,
+        val isMonoline: Boolean,
+        val backdropBg: Int,
         val cardBg: Int,
         val cardBorder: Int,
+        val subCardBg: Int,
+        val subCardTopBg: Int,
+        val subCardBorder: Int,
+        val innerBoxBg: Int,
+        val innerBoxBorder: Int,
+        val progressTrackBg: Int,
         val titleColor: Int,
         val bodyColor: Int,
         val mutedColor: Int,
         val accentColor: Int,
+        val statusSubtleColor: Int,
+        val distBoxBg: Int,
+        val distBoxBorder: Int,
+        val distValueColor: Int,
+        val distUnitColor: Int,
         val doneBtnBg: Int,
         val doneBtnText: Int,
         val secondaryBtnBg: Int,
         val secondaryBtnBorder: Int,
         val secondaryBtnText: Int,
+        val snoozeBtnBorder: Int,
         val editBtnBg: Int,
         val editBtnBorder: Int,
-        val editBtnText: Int
+        val editBtnText: Int,
+        val directionsBtnBg: Int,
+        val directionsBtnBorder: Int,
+        val directionsBtnText: Int,
+        val muteActiveBg: Int,
+        val muteActiveBorder: Int,
+        val muteActiveText: Int,
+        val muteDisabledBg: Int,
+        val muteDisabledBorder: Int,
+        val muteDisabledText: Int,
+        val closeBtnBg: Int,
+        val closeBtnBorder: Int,
+        val closeBtnText: Int,
+        val minBtnBg: Int,
+        val minBtnBorder: Int,
+        val minBtnText: Int,
+        val bubbleBg: Int,
+        val bubbleBorder: Int,
+        val bubbleBadgeText: Int,
+        val bubbleCloseBg: Int,
+        val bubbleCloseBorder: Int,
+        val bubbleCloseText: Int,
+        val radarBg: Int,
+        val radarGuideStroke: Int,
+        val radarCrosshairStroke: Int,
+        val radarBoundaryStroke: Int,
+        val radarRadiusText: Int,
+        val radarCenterFill: Int,
+        val radarCenterStroke: Int,
+        val radarTargetTitle: Int,
+        val radarNorthColor: Int,
+        val radarEnterTrail: Int,
+        val radarExitTrail: Int,
+        val radarPinBg: Int,
+        val radarPinAccent: Int,
+        val radarWaveSecondary: Int
     )
 
     private data class NativePolarPoint(
@@ -6678,7 +6746,8 @@ class YaadAlarmPopupActivity : Activity() {
         initialDist: Int,
         initialBearing: Float,
         private var radarMode: String,
-        private var isVisualOnlyMode: Boolean
+        private var isVisualOnlyMode: Boolean,
+        private var palette: ThemePalette
     ) : View(context) {
 
         private val trailPoints = ArrayList<NativePolarPoint>()
@@ -6688,60 +6757,44 @@ class YaadAlarmPopupActivity : Activity() {
                 invalidate()
             }
 
-        private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.FILL
-            color = Color.parseColor("#020806")
-        }
-        private val frameBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = dp(1.4f).toFloat()
-            color = Color.argb(95, 16, 185, 129)
-        }
+        private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
         private val guidePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeWidth = dp(1f).toFloat()
-            color = Color.argb(34, 16, 185, 129)
+        }
+        private val crosshairPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = dp(1f).toFloat()
+        }
+        private val dotGridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = Color.parseColor("#141923")
         }
         private val boundaryPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            strokeWidth = dp(2.6f).toFloat()
             strokeCap = Paint.Cap.ROUND
-            color = Color.parseColor("#22C55E")
         }
-        private val centerFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.FILL
-            color = Color.argb(210, 20, 184, 166)
-        }
-        private val centerStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = dp(2.6f).toFloat()
-            color = Color.parseColor("#22C55E")
-        }
+        private val centerFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        private val centerStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
         private val northFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.FILL
-            color = Color.parseColor("#EF4444")
+            strokeJoin = Paint.Join.ROUND
         }
         private val northTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#EF4444")
             textAlign = Paint.Align.CENTER
             textSize = dp(13f).toFloat()
             typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
         }
         private val radiusArcTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#4ADE80")
             textAlign = Paint.Align.CENTER
             textSize = dp(11.5f).toFloat()
             typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
         }
         private val targetNamePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#C084FC")
             textAlign = Paint.Align.CENTER
             textSize = dp(11f).toFloat()
             typeface = Typeface.DEFAULT_BOLD
         }
-        private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.FILL
-        }
+        private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
         private val chevronPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeWidth = dp(2.1f).toFloat()
@@ -6753,30 +6806,55 @@ class YaadAlarmPopupActivity : Activity() {
             textSize = dp(11.5f).toFloat()
             typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
         }
-        private val pinBackdropPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.FILL
-            color = Color.parseColor("#041512")
-        }
-        private val pinFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.FILL
-            color = Color.parseColor("#FF8C00")
-        }
+        private val pinBackdropPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        private val pinFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
         private val pinStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeCap = Paint.Cap.ROUND
             strokeJoin = Paint.Join.ROUND
-            color = Color.parseColor("#FF8C00")
         }
         private val wavePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeWidth = dp(1.6f).toFloat()
-            color = Color.parseColor("#FF8C00")
+        }
+        private val sweepPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
         }
         private val workPath = Path()
+        private val clipPath = Path()
         private val arcRect = android.graphics.RectF()
 
         init {
+            applyPalette(palette)
             seedInitialTrail(initialDist, initialBearing)
+        }
+
+        fun applyPalette(newPalette: ThemePalette) {
+            palette = newPalette
+            bgPaint.color = newPalette.radarBg
+            guidePaint.color = newPalette.radarGuideStroke
+            crosshairPaint.color = newPalette.radarCrosshairStroke
+            boundaryPaint.color = newPalette.radarBoundaryStroke
+            boundaryPaint.strokeWidth = dp(if (newPalette.isMonoline) 1.6f else 2.6f).toFloat()
+            boundaryPaint.pathEffect = if (newPalette.isMonoline) {
+                DashPathEffect(floatArrayOf(dp(5f).toFloat(), dp(4f).toFloat()), 0f)
+            } else {
+                null
+            }
+            centerFillPaint.color = newPalette.radarCenterFill
+            centerStrokePaint.color = newPalette.radarCenterStroke
+            centerStrokePaint.strokeWidth = dp(if (newPalette.isMonoline) 1.4f else 2.6f).toFloat()
+            northFillPaint.style = if (newPalette.isMonoline) Paint.Style.STROKE else Paint.Style.FILL
+            northFillPaint.strokeWidth = dp(1.5f).toFloat()
+            northFillPaint.color = newPalette.radarNorthColor
+            northTextPaint.color = newPalette.radarNorthColor
+            radiusArcTextPaint.color = newPalette.radarRadiusText
+            targetNamePaint.color = newPalette.radarTargetTitle
+            pinBackdropPaint.color = newPalette.radarPinBg
+            pinFillPaint.color = newPalette.radarPinAccent
+            pinStrokePaint.color = newPalette.radarPinAccent
+            wavePaint.color = if (newPalette.isMonoline) newPalette.radarWaveSecondary else newPalette.radarPinAccent
+            invalidate()
         }
 
         private fun seedInitialTrail(dist: Int, bearing: Float) {
@@ -6872,13 +6950,40 @@ class YaadAlarmPopupActivity : Activity() {
             val cy = h - outerR - dp(6f).toFloat()
             val centerR = outerR * 0.145f
 
-            // 0. Dark Radar Circle Background directly inside the Green Boundary Circle & Subtle Crosshairs
+            // 0. Radar Circle Background + Optional Monoline Dot-Matrix + Guides & Crosshairs
             canvas.drawCircle(cx, cy, outerR, bgPaint)
-            canvas.drawCircle(cx, cy, (outerR + centerR) * 0.52f, guidePaint)
-            canvas.drawLine(cx, cy - outerR, cx, cy + outerR, guidePaint)
-            canvas.drawLine(cx - outerR, cy, cx + outerR, cy, guidePaint)
+            if (palette.isMonoline) {
+                canvas.save()
+                clipPath.reset()
+                clipPath.addCircle(cx, cy, outerR, Path.Direction.CW)
+                canvas.clipPath(clipPath)
+                val gridStep = dp(14f).toFloat().coerceAtLeast(14f)
+                val dotR = dp(0.9f).toFloat().coerceAtLeast(1f)
+                var gy = cy - outerR
+                while (gy <= cy + outerR) {
+                    var gx = cx - outerR
+                    while (gx <= cx + outerR) {
+                        canvas.drawCircle(gx, gy, dotR, dotGridPaint)
+                        gx += gridStep
+                    }
+                    gy += gridStep
+                }
+                if (!isVisualOnlyMode) {
+                    val sweepStart = (pulseProgress * 360f) - 90f
+                    arcRect.set(cx - outerR, cy - outerR, cx + outerR, cy + outerR)
+                    sweepPaint.color = Color.argb(18, 241, 245, 249)
+                    canvas.drawArc(arcRect, sweepStart, 42f, true, sweepPaint)
+                }
+                canvas.restore()
+                canvas.drawCircle(cx, cy, centerR + (outerR - centerR) * 0.34f, guidePaint)
+                canvas.drawCircle(cx, cy, centerR + (outerR - centerR) * 0.67f, guidePaint)
+            } else {
+                canvas.drawCircle(cx, cy, (outerR + centerR) * 0.52f, guidePaint)
+            }
+            canvas.drawLine(cx, cy - outerR, cx, cy + outerR, crosshairPaint)
+            canvas.drawLine(cx - outerR, cy, cx + outerR, cy, crosshairPaint)
 
-            // 1. North Indicator ('N' + Red Triangle ▲ directly above the green boundary circle)
+            // 1. North Indicator ('N' + Triangle ▲)
             val northTopY = cy - outerR - dp(19f).toFloat()
             canvas.drawText("N", cx, northTopY, northTextPaint)
             workPath.reset()
@@ -6892,7 +6997,7 @@ class YaadAlarmPopupActivity : Activity() {
             workPath.close()
             canvas.drawPath(workPath, northFillPaint)
 
-            // 2. Outer Green Geofence Boundary Circle with Top-Left Arc Gap for Radius Label
+            // 2. Outer Geofence Boundary Circle with Top-Left Arc Gap for Radius Label
             arcRect.set(cx - outerR, cy - outerR, cx + outerR, cy + outerR)
             canvas.drawArc(arcRect, 244f, 324f, false, boundaryPaint)
 
@@ -6907,7 +7012,12 @@ class YaadAlarmPopupActivity : Activity() {
             canvas.drawText(radLabel, 0f, dp(4f).toFloat(), radiusArcTextPaint)
             canvas.restore()
 
-            // 3. Central 5% Target Zone Circle + Target Name above it
+            // 3. Central 10% Target Zone Circle + Optional Monoline Center Pulse + Target Name
+            if (palette.isMonoline && !isVisualOnlyMode) {
+                val p = pulseProgress.coerceIn(0f, 1f)
+                wavePaint.alpha = ((1f - p) * 140f).toInt().coerceIn(0, 255)
+                canvas.drawCircle(cx, cy, centerR + p * dp(12f).toFloat(), wavePaint)
+            }
             canvas.drawCircle(cx, cy, centerR, centerFillPaint)
             canvas.drawCircle(cx, cy, centerR, centerStrokePaint)
             val shortTitle = if (targetName.length > 20) targetName.take(20) + "…" else targetName
@@ -6915,7 +7025,7 @@ class YaadAlarmPopupActivity : Activity() {
 
             // 4. Live Dotted Trajectory Trail + Directional Chevrons + Arc-Length Midpoint Label
             val isExit = radarMode == "exit" || radarMode == "both_exit"
-            val trailColor = if (isExit) Color.parseColor("#38BDF8") else Color.parseColor("#FBBF24")
+            val trailColor = if (isExit) palette.radarExitTrail else palette.radarEnterTrail
             dotPaint.color = trailColor
             chevronPaint.color = trailColor
             modeTextPaint.color = trailColor
@@ -6982,7 +7092,7 @@ class YaadAlarmPopupActivity : Activity() {
                 )
             }
 
-            // 5. Official YAAD App Logo (Brand Orange #FF8C00 Location-Clock Pin) at User's Live Position
+            // 5. YAAD Location-Clock Pin at User's Live Position (themed to active ThemePalette)
             val userPt = if (xyList.isNotEmpty()) xyList.last() else Pair(cx, cy - outerR)
             val ux = userPt.first
             val uy = userPt.second
@@ -7005,13 +7115,11 @@ class YaadAlarmPopupActivity : Activity() {
                 canvas.scale(scale, scale, 0f, 0f)
             }
 
-            // Map official 1024x1024 YAAD logo geometry centered at (0, 0) with size 30dp
             val logoSize = dp(30f).toFloat()
             val s = logoSize / 1024f
             canvas.save()
             canvas.translate(-logoSize * 0.5f, -logoSize * 0.5f)
 
-            // Dark interior backdrop so clock hands remain ultra-crisp
             workPath.reset()
             workPath.fillType = Path.FillType.WINDING
             workPath.moveTo(512f * s, 95f * s)
@@ -7022,26 +7130,29 @@ class YaadAlarmPopupActivity : Activity() {
             workPath.close()
             canvas.drawPath(workPath, pinBackdropPaint)
 
-            // Outer Teardrop Location Pin (Official YAAD #FF8C00 Even-Odd Path)
-            workPath.reset()
-            workPath.fillType = Path.FillType.EVEN_ODD
-            workPath.moveTo(512f * s, 51.2f * s)
-            workPath.cubicTo(700.9f * s, 51.2f * s, 854f * s, 204.3f * s, 854f * s, 393.2f * s)
-            workPath.cubicTo(854f * s, 576.0f * s, 692.0f * s, 788.0f * s, 545.5f * s, 956.5f * s)
-            workPath.cubicTo(527.8f * s, 976.8f * s, 496.2f * s, 976.8f * s, 478.5f * s, 956.5f * s)
-            workPath.cubicTo(332.0f * s, 788.0f * s, 170f * s, 576.0f * s, 170f * s, 393.2f * s)
-            workPath.cubicTo(170f * s, 204.3f * s, 323.1f * s, 51.2f * s, 512f * s, 51.2f * s)
-            workPath.close()
+            if (palette.isMonoline) {
+                pinStrokePaint.strokeWidth = 68f * s
+                canvas.drawPath(workPath, pinStrokePaint)
+            } else {
+                workPath.reset()
+                workPath.fillType = Path.FillType.EVEN_ODD
+                workPath.moveTo(512f * s, 51.2f * s)
+                workPath.cubicTo(700.9f * s, 51.2f * s, 854f * s, 204.3f * s, 854f * s, 393.2f * s)
+                workPath.cubicTo(854f * s, 576.0f * s, 692.0f * s, 788.0f * s, 545.5f * s, 956.5f * s)
+                workPath.cubicTo(527.8f * s, 976.8f * s, 496.2f * s, 976.8f * s, 478.5f * s, 956.5f * s)
+                workPath.cubicTo(332.0f * s, 788.0f * s, 170f * s, 576.0f * s, 170f * s, 393.2f * s)
+                workPath.cubicTo(170f * s, 204.3f * s, 323.1f * s, 51.2f * s, 512f * s, 51.2f * s)
+                workPath.close()
 
-            workPath.moveTo(512f * s, 135.2f * s)
-            workPath.cubicTo(369.5f * s, 135.2f * s, 254f * s, 250.7f * s, 254f * s, 393.2f * s)
-            workPath.cubicTo(254f * s, 538.0f * s, 388.0f * s, 722.0f * s, 512f * s, 863.0f * s)
-            workPath.cubicTo(636.0f * s, 722.0f * s, 770f * s, 538.0f * s, 770f * s, 393.2f * s)
-            workPath.cubicTo(770f * s, 250.7f * s, 654.5f * s, 135.2f * s, 512f * s, 135.2f * s)
-            workPath.close()
-            canvas.drawPath(workPath, pinFillPaint)
+                workPath.moveTo(512f * s, 135.2f * s)
+                workPath.cubicTo(369.5f * s, 135.2f * s, 254f * s, 250.7f * s, 254f * s, 393.2f * s)
+                workPath.cubicTo(254f * s, 538.0f * s, 388.0f * s, 722.0f * s, 512f * s, 863.0f * s)
+                workPath.cubicTo(636.0f * s, 722.0f * s, 770f * s, 538.0f * s, 770f * s, 393.2f * s)
+                workPath.cubicTo(770f * s, 250.7f * s, 654.5f * s, 135.2f * s, 512f * s, 135.2f * s)
+                workPath.close()
+                canvas.drawPath(workPath, pinFillPaint)
+            }
 
-            // Integrated Clock Hands (Official YAAD #FF8C00)
             pinStrokePaint.strokeWidth = 72f * s
             canvas.drawLine(512f * s, 237f * s, 512f * s, 393.2f * s, pinStrokePaint)
             canvas.drawLine(512f * s, 393.2f * s, 625f * s, 458.5f * s, pinStrokePaint)
@@ -7289,190 +7400,700 @@ class YaadAlarmPopupActivity : Activity() {
         return sb.toString()
     }
 
-    private fun resolvePalette(themeName: String): ThemePalette {
-        return when (themeName) {
-            "geofence-radar" -> ThemePalette(
-                cardBg = Color.parseColor("#04231F"),
-                cardBorder = Color.parseColor("#10B981"),
-                titleColor = Color.parseColor("#ECFDF5"),
-                bodyColor = Color.parseColor("#A7F3D0"),
-                mutedColor = Color.parseColor("#6EE7B7"),
-                accentColor = Color.parseColor("#10B981"),
-                doneBtnBg = Color.parseColor("#10B981"),
-                doneBtnText = Color.parseColor("#022C22"),
-                secondaryBtnBg = Color.parseColor("#063B32"),
-                secondaryBtnBorder = Color.parseColor("#059669"),
-                secondaryBtnText = Color.parseColor("#D1FAE5"),
-                editBtnBg = Color.parseColor("#052E28"),
-                editBtnBorder = Color.parseColor("#14B8A6"),
-                editBtnText = Color.parseColor("#5EEAD4")
-            )
-            "geofence-sub10m" -> ThemePalette(
-                cardBg = Color.parseColor("#052B22"),
-                cardBorder = Color.parseColor("#34D399"),
-                titleColor = Color.parseColor("#FFFFFF"),
-                bodyColor = Color.parseColor("#D1FAE5"),
-                mutedColor = Color.parseColor("#6EE7B7"),
-                accentColor = Color.parseColor("#34D399"),
-                doneBtnBg = Color.parseColor("#10B981"),
-                doneBtnText = Color.parseColor("#022C22"),
-                secondaryBtnBg = Color.parseColor("#064E3B"),
-                secondaryBtnBorder = Color.parseColor("#10B981"),
-                secondaryBtnText = Color.parseColor("#ECFDF5"),
-                editBtnBg = Color.parseColor("#042F2E"),
-                editBtnBorder = Color.parseColor("#2DD4BF"),
-                editBtnText = Color.parseColor("#5EEAD4")
-            )
-            "dark-slate" -> ThemePalette(
-                cardBg = Color.parseColor("#11223D"),
-                cardBorder = Color.parseColor("#FF8C00"),
-                titleColor = Color.parseColor("#EFF6FF"),
-                bodyColor = Color.parseColor("#BAE6FD"),
-                mutedColor = Color.parseColor("#7DD3FC"),
-                accentColor = Color.parseColor("#FF8C00"),
-                doneBtnBg = Color.parseColor("#FF8C00"),
-                doneBtnText = Color.parseColor("#FFFFFF"),
-                secondaryBtnBg = Color.parseColor("#193154"),
-                secondaryBtnBorder = Color.parseColor("#274875"),
-                secondaryBtnText = Color.parseColor("#EFF6FF"),
-                editBtnBg = Color.parseColor("#0E1F38"),
-                editBtnBorder = Color.parseColor("#0EA5E9"),
-                editBtnText = Color.parseColor("#38BDF8")
-            )
-            "system" -> {
-                val isNight = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-                if (isNight) {
-                    ThemePalette(
-                        cardBg = Color.parseColor("#1C2126"),
-                        cardBorder = Color.parseColor("#FF8C00"),
-                        titleColor = Color.parseColor("#F1F5F9"),
-                        bodyColor = Color.parseColor("#CBD5E1"),
-                        mutedColor = Color.parseColor("#94A3B8"),
-                        accentColor = Color.parseColor("#FF8C00"),
-                        doneBtnBg = Color.parseColor("#FF8C00"),
-                        doneBtnText = Color.parseColor("#FFFFFF"),
-                        secondaryBtnBg = Color.parseColor("#252C33"),
-                        secondaryBtnBorder = Color.parseColor("#333D47"),
-                        secondaryBtnText = Color.parseColor("#F1F5F9"),
-                        editBtnBg = Color.parseColor("#191E23"),
-                        editBtnBorder = Color.parseColor("#14B8A6"),
-                        editBtnText = Color.parseColor("#2DD4BF")
-                    )
-                } else {
-                    ThemePalette(
-                        cardBg = Color.parseColor("#FFFFFF"),
-                        cardBorder = Color.parseColor("#FF8C00"),
-                        titleColor = Color.parseColor("#0F172A"),
-                        bodyColor = Color.parseColor("#334155"),
-                        mutedColor = Color.parseColor("#64748B"),
-                        accentColor = Color.parseColor("#FF8C00"),
-                        doneBtnBg = Color.parseColor("#FF8C00"),
-                        doneBtnText = Color.parseColor("#FFFFFF"),
-                        secondaryBtnBg = Color.parseColor("#F1F5F9"),
-                        secondaryBtnBorder = Color.parseColor("#CBD5E1"),
-                        secondaryBtnText = Color.parseColor("#0F172A"),
-                        editBtnBg = Color.parseColor("#F0FDFA"),
-                        editBtnBorder = Color.parseColor("#0D9488"),
-                        editBtnText = Color.parseColor("#0F766E")
-                    )
-                }
+    private fun resolveActiveThemeName(extraTheme: String?): String {
+        try {
+            val saved = getSharedPreferences("yaad_ui_prefs", Context.MODE_PRIVATE)
+                .getString("active_theme", "")
+                ?.trim()
+                ?: ""
+            if (saved.isNotEmpty() && saved != "geofence-radar" && saved != "geofence-sub10m") {
+                return saved
             }
-            "light-clean" -> ThemePalette(
-                cardBg = Color.parseColor("#FFFFFF"),
-                cardBorder = Color.parseColor("#FF8C00"),
-                titleColor = Color.parseColor("#1C1917"),
-                bodyColor = Color.parseColor("#44403C"),
-                mutedColor = Color.parseColor("#78716C"),
-                accentColor = Color.parseColor("#FF8C00"),
-                doneBtnBg = Color.parseColor("#FF8C00"),
-                doneBtnText = Color.parseColor("#FFFFFF"),
-                secondaryBtnBg = Color.parseColor("#F5F5F4"),
-                secondaryBtnBorder = Color.parseColor("#D6D3D1"),
-                secondaryBtnText = Color.parseColor("#1C1917"),
-                editBtnBg = Color.parseColor("#F0FDFA"),
-                editBtnBorder = Color.parseColor("#0D9488"),
-                editBtnText = Color.parseColor("#0F766E")
-            )
-            "jade_warm_light" -> ThemePalette(
-                cardBg = Color.parseColor("#F7F6F0"),
-                cardBorder = Color.parseColor("#FF8C00"),
-                titleColor = Color.parseColor("#202A29"),
-                bodyColor = Color.parseColor("#3D4B49"),
-                mutedColor = Color.parseColor("#5C6B68"),
-                accentColor = Color.parseColor("#FF8C00"),
-                doneBtnBg = Color.parseColor("#FF8C00"),
-                doneBtnText = Color.parseColor("#FFFFFF"),
-                secondaryBtnBg = Color.parseColor("#EFEFE8"),
-                secondaryBtnBorder = Color.parseColor("#DDE1DA"),
-                secondaryBtnText = Color.parseColor("#202A29"),
-                editBtnBg = Color.parseColor("#DDEFEA"),
-                editBtnBorder = Color.parseColor("#168779"),
-                editBtnText = Color.parseColor("#168779")
-            )
-            "midnight_blue_silver" -> ThemePalette(
-                cardBg = Color.parseColor("#202B3A"),
-                cardBorder = Color.parseColor("#FF8C00"),
-                titleColor = Color.parseColor("#F0F3F7"),
-                bodyColor = Color.parseColor("#C5D9EE"),
-                mutedColor = Color.parseColor("#9CBCE0"),
-                accentColor = Color.parseColor("#FF8C00"),
-                doneBtnBg = Color.parseColor("#FF8C00"),
-                doneBtnText = Color.parseColor("#FFFFFF"),
-                secondaryBtnBg = Color.parseColor("#172130"),
-                secondaryBtnBorder = Color.parseColor("#39475A"),
-                secondaryBtnText = Color.parseColor("#F0F3F7"),
-                editBtnBg = Color.parseColor("#293648"),
-                editBtnBorder = Color.parseColor("#9CBCE0"),
-                editBtnText = Color.parseColor("#C5D9EE")
-            )
-            "sketch-contrast" -> ThemePalette(
-                cardBg = Color.parseColor("#09090B"),
-                cardBorder = Color.parseColor("#FF8C00"),
-                titleColor = Color.parseColor("#FFFFFF"),
-                bodyColor = Color.parseColor("#D4D4D8"),
-                mutedColor = Color.parseColor("#A1A1AA"),
-                accentColor = Color.parseColor("#FF8C00"),
-                doneBtnBg = Color.parseColor("#FF8C00"),
-                doneBtnText = Color.parseColor("#FFFFFF"),
-                secondaryBtnBg = Color.parseColor("#18181B"),
-                secondaryBtnBorder = Color.parseColor("#2DD4BF"),
-                secondaryBtnText = Color.parseColor("#5EEAD4"),
-                editBtnBg = Color.parseColor("#18181B"),
-                editBtnBorder = Color.parseColor("#FFFFFF"),
-                editBtnText = Color.parseColor("#FFFFFF")
-            )
+        } catch (e: Exception) {
+        }
+        val cleaned = extraTheme?.trim() ?: ""
+        if (cleaned.isNotEmpty() && cleaned != "geofence-radar" && cleaned != "geofence-sub10m") {
+            return cleaned
+        }
+        return "dark-gold"
+    }
+
+    private fun resolvePalette(themeName: String): ThemePalette {
+        val resolvedName = resolveActiveThemeName(themeName)
+        return when (resolvedName) {
             "monoline_carbon" -> ThemePalette(
+                isDark = true,
+                isMonoline = true,
+                backdropBg = Color.parseColor("#080A0F"),
                 cardBg = Color.parseColor("#11161F"),
                 cardBorder = Color.parseColor("#1E293B"),
+                subCardBg = Color.parseColor("#080A0F"),
+                subCardTopBg = Color.parseColor("#080A0F"),
+                subCardBorder = Color.parseColor("#1E293B"),
+                innerBoxBg = Color.parseColor("#080A0F"),
+                innerBoxBorder = Color.parseColor("#1E293B"),
+                progressTrackBg = Color.parseColor("#1E293B"),
                 titleColor = Color.parseColor("#F1F5F9"),
                 bodyColor = Color.parseColor("#F1F5F9"),
                 mutedColor = Color.parseColor("#94A3B8"),
                 accentColor = Color.parseColor("#F1F5F9"),
+                statusSubtleColor = Color.parseColor("#94A3B8"),
+                distBoxBg = Color.parseColor("#080A0F"),
+                distBoxBorder = Color.parseColor("#1E293B"),
+                distValueColor = Color.parseColor("#F1F5F9"),
+                distUnitColor = Color.parseColor("#94A3B8"),
                 doneBtnBg = Color.parseColor("#F1F5F9"),
                 doneBtnText = Color.parseColor("#080A0F"),
                 secondaryBtnBg = Color.parseColor("#080A0F"),
                 secondaryBtnBorder = Color.parseColor("#1E293B"),
                 secondaryBtnText = Color.parseColor("#F1F5F9"),
+                snoozeBtnBorder = Color.parseColor("#334155"),
                 editBtnBg = Color.parseColor("#080A0F"),
                 editBtnBorder = Color.parseColor("#334155"),
-                editBtnText = Color.parseColor("#F1F5F9")
+                editBtnText = Color.parseColor("#F1F5F9"),
+                directionsBtnBg = Color.parseColor("#080A0F"),
+                directionsBtnBorder = Color.parseColor("#334155"),
+                directionsBtnText = Color.parseColor("#F1F5F9"),
+                muteActiveBg = Color.parseColor("#080A0F"),
+                muteActiveBorder = Color.parseColor("#334155"),
+                muteActiveText = Color.parseColor("#F1F5F9"),
+                muteDisabledBg = Color.parseColor("#080A0F"),
+                muteDisabledBorder = Color.parseColor("#1E293B"),
+                muteDisabledText = Color.parseColor("#94A3B8"),
+                closeBtnBg = Color.parseColor("#080A0F"),
+                closeBtnBorder = Color.parseColor("#1E293B"),
+                closeBtnText = Color.parseColor("#F1F5F9"),
+                minBtnBg = Color.parseColor("#080A0F"),
+                minBtnBorder = Color.parseColor("#1E293B"),
+                minBtnText = Color.parseColor("#F1F5F9"),
+                bubbleBg = Color.parseColor("#F511161F"),
+                bubbleBorder = Color.parseColor("#334155"),
+                bubbleBadgeText = Color.parseColor("#F1F5F9"),
+                bubbleCloseBg = Color.parseColor("#11161F"),
+                bubbleCloseBorder = Color.parseColor("#F1F5F9"),
+                bubbleCloseText = Color.parseColor("#F1F5F9"),
+                radarBg = Color.parseColor("#080A0F"),
+                radarGuideStroke = Color.argb(56, 241, 245, 249),
+                radarCrosshairStroke = Color.argb(41, 241, 245, 249),
+                radarBoundaryStroke = Color.argb(115, 241, 245, 249),
+                radarRadiusText = Color.parseColor("#F1F5F9"),
+                radarCenterFill = Color.argb(224, 8, 10, 15),
+                radarCenterStroke = Color.argb(72, 241, 245, 249),
+                radarTargetTitle = Color.parseColor("#F1F5F9"),
+                radarNorthColor = Color.parseColor("#F1F5F9"),
+                radarEnterTrail = Color.parseColor("#F1F5F9"),
+                radarExitTrail = Color.parseColor("#F1F5F9"),
+                radarPinBg = Color.parseColor("#080A0F"),
+                radarPinAccent = Color.parseColor("#F1F5F9"),
+                radarWaveSecondary = Color.argb(90, 241, 245, 249)
+            )
+            "dark-slate" -> ThemePalette(
+                isDark = true,
+                isMonoline = false,
+                backdropBg = Color.parseColor("#EB0A1628"),
+                cardBg = Color.parseColor("#11223D"),
+                cardBorder = Color.parseColor("#0EA5E9"),
+                subCardBg = Color.parseColor("#0E1F38"),
+                subCardTopBg = Color.parseColor("#162D4F"),
+                subCardBorder = Color.parseColor("#1E3A5F"),
+                innerBoxBg = Color.parseColor("#0A1628"),
+                innerBoxBorder = Color.parseColor("#1E3A5F"),
+                progressTrackBg = Color.argb(46, 14, 165, 233),
+                titleColor = Color.parseColor("#EFF6FF"),
+                bodyColor = Color.parseColor("#BAE6FD"),
+                mutedColor = Color.parseColor("#7DD3FC"),
+                accentColor = Color.parseColor("#38BDF8"),
+                statusSubtleColor = Color.parseColor("#7DD3FC"),
+                distBoxBg = Color.parseColor("#0A1628"),
+                distBoxBorder = Color.parseColor("#38BDF8"),
+                distValueColor = Color.parseColor("#EFF6FF"),
+                distUnitColor = Color.parseColor("#38BDF8"),
+                doneBtnBg = Color.parseColor("#0284C7"),
+                doneBtnText = Color.parseColor("#FFFFFF"),
+                secondaryBtnBg = Color.parseColor("#193154"),
+                secondaryBtnBorder = Color.parseColor("#274875"),
+                secondaryBtnText = Color.parseColor("#EFF6FF"),
+                snoozeBtnBorder = Color.parseColor("#7DD3FC"),
+                editBtnBg = Color.parseColor("#0E1F38"),
+                editBtnBorder = Color.parseColor("#0EA5E9"),
+                editBtnText = Color.parseColor("#38BDF8"),
+                directionsBtnBg = Color.parseColor("#0C4A6E"),
+                directionsBtnBorder = Color.parseColor("#38BDF8"),
+                directionsBtnText = Color.parseColor("#E0F2FE"),
+                muteActiveBg = Color.parseColor("#193154"),
+                muteActiveBorder = Color.parseColor("#38BDF8"),
+                muteActiveText = Color.parseColor("#BAE6FD"),
+                muteDisabledBg = Color.parseColor("#0E1F38"),
+                muteDisabledBorder = Color.parseColor("#1E3A5F"),
+                muteDisabledText = Color.parseColor("#7DD3FC"),
+                closeBtnBg = Color.parseColor("#3B0A14"),
+                closeBtnBorder = Color.parseColor("#F43F5E"),
+                closeBtnText = Color.parseColor("#FCA5A5"),
+                minBtnBg = Color.parseColor("#0E1F38"),
+                minBtnBorder = Color.parseColor("#0EA5E9"),
+                minBtnText = Color.parseColor("#BAE6FD"),
+                bubbleBg = Color.parseColor("#F511223D"),
+                bubbleBorder = Color.parseColor("#38BDF8"),
+                bubbleBadgeText = Color.parseColor("#EFF6FF"),
+                bubbleCloseBg = Color.parseColor("#E11D48"),
+                bubbleCloseBorder = Color.parseColor("#38BDF8"),
+                bubbleCloseText = Color.parseColor("#FFFFFF"),
+                radarBg = Color.parseColor("#071120"),
+                radarGuideStroke = Color.argb(46, 56, 189, 248),
+                radarCrosshairStroke = Color.argb(34, 56, 189, 248),
+                radarBoundaryStroke = Color.parseColor("#0EA5E9"),
+                radarRadiusText = Color.parseColor("#7DD3FC"),
+                radarCenterFill = Color.argb(72, 14, 165, 233),
+                radarCenterStroke = Color.parseColor("#38BDF8"),
+                radarTargetTitle = Color.parseColor("#EFF6FF"),
+                radarNorthColor = Color.parseColor("#EF4444"),
+                radarEnterTrail = Color.parseColor("#FBBF24"),
+                radarExitTrail = Color.parseColor("#38BDF8"),
+                radarPinBg = Color.parseColor("#0A1628"),
+                radarPinAccent = Color.parseColor("#38BDF8"),
+                radarWaveSecondary = Color.parseColor("#7DD3FC")
+            )
+            "system" -> {
+                val isNight = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+                if (isNight) {
+                    ThemePalette(
+                        isDark = true,
+                        isMonoline = false,
+                        backdropBg = Color.parseColor("#EB14171A"),
+                        cardBg = Color.parseColor("#1C2126"),
+                        cardBorder = Color.parseColor("#14B8A6"),
+                        subCardBg = Color.parseColor("#191E23"),
+                        subCardTopBg = Color.parseColor("#252C33"),
+                        subCardBorder = Color.parseColor("#2B333C"),
+                        innerBoxBg = Color.parseColor("#14171A"),
+                        innerBoxBorder = Color.parseColor("#2B333C"),
+                        progressTrackBg = Color.argb(46, 20, 184, 166),
+                        titleColor = Color.parseColor("#F1F5F9"),
+                        bodyColor = Color.parseColor("#CBD5E1"),
+                        mutedColor = Color.parseColor("#94A3B8"),
+                        accentColor = Color.parseColor("#2DD4BF"),
+                        statusSubtleColor = Color.parseColor("#5EEAD4"),
+                        distBoxBg = Color.parseColor("#14171A"),
+                        distBoxBorder = Color.parseColor("#14B8A6"),
+                        distValueColor = Color.parseColor("#F1F5F9"),
+                        distUnitColor = Color.parseColor("#2DD4BF"),
+                        doneBtnBg = Color.parseColor("#0D9488"),
+                        doneBtnText = Color.parseColor("#FFFFFF"),
+                        secondaryBtnBg = Color.parseColor("#252C33"),
+                        secondaryBtnBorder = Color.parseColor("#333D47"),
+                        secondaryBtnText = Color.parseColor("#F1F5F9"),
+                        snoozeBtnBorder = Color.parseColor("#94A3B8"),
+                        editBtnBg = Color.parseColor("#191E23"),
+                        editBtnBorder = Color.parseColor("#14B8A6"),
+                        editBtnText = Color.parseColor("#2DD4BF"),
+                        directionsBtnBg = Color.parseColor("#172536"),
+                        directionsBtnBorder = Color.parseColor("#38BDF8"),
+                        directionsBtnText = Color.parseColor("#BAE6FD"),
+                        muteActiveBg = Color.parseColor("#252C33"),
+                        muteActiveBorder = Color.parseColor("#14B8A6"),
+                        muteActiveText = Color.parseColor("#5EEAD4"),
+                        muteDisabledBg = Color.parseColor("#191E23"),
+                        muteDisabledBorder = Color.parseColor("#2B333C"),
+                        muteDisabledText = Color.parseColor("#94A3B8"),
+                        closeBtnBg = Color.parseColor("#3B0A14"),
+                        closeBtnBorder = Color.parseColor("#F43F5E"),
+                        closeBtnText = Color.parseColor("#FCA5A5"),
+                        minBtnBg = Color.parseColor("#191E23"),
+                        minBtnBorder = Color.parseColor("#14B8A6"),
+                        minBtnText = Color.parseColor("#CBD5E1"),
+                        bubbleBg = Color.parseColor("#F51C2126"),
+                        bubbleBorder = Color.parseColor("#14B8A6"),
+                        bubbleBadgeText = Color.parseColor("#F1F5F9"),
+                        bubbleCloseBg = Color.parseColor("#E11D48"),
+                        bubbleCloseBorder = Color.parseColor("#14B8A6"),
+                        bubbleCloseText = Color.parseColor("#FFFFFF"),
+                        radarBg = Color.parseColor("#111417"),
+                        radarGuideStroke = Color.argb(46, 20, 184, 166),
+                        radarCrosshairStroke = Color.argb(34, 20, 184, 166),
+                        radarBoundaryStroke = Color.parseColor("#14B8A6"),
+                        radarRadiusText = Color.parseColor("#5EEAD4"),
+                        radarCenterFill = Color.argb(66, 20, 184, 166),
+                        radarCenterStroke = Color.parseColor("#2DD4BF"),
+                        radarTargetTitle = Color.parseColor("#F1F5F9"),
+                        radarNorthColor = Color.parseColor("#EF4444"),
+                        radarEnterTrail = Color.parseColor("#2DD4BF"),
+                        radarExitTrail = Color.parseColor("#38BDF8"),
+                        radarPinBg = Color.parseColor("#14171A"),
+                        radarPinAccent = Color.parseColor("#14B8A6"),
+                        radarWaveSecondary = Color.parseColor("#5EEAD4")
+                    )
+                } else {
+                    ThemePalette(
+                        isDark = false,
+                        isMonoline = false,
+                        backdropBg = Color.parseColor("#EBF3F5F7"),
+                        cardBg = Color.parseColor("#FFFFFF"),
+                        cardBorder = Color.parseColor("#0D9488"),
+                        subCardBg = Color.parseColor("#F3F5F7"),
+                        subCardTopBg = Color.parseColor("#E6F4F1"),
+                        subCardBorder = Color.parseColor("#DCE3EA"),
+                        innerBoxBg = Color.parseColor("#F3F5F7"),
+                        innerBoxBorder = Color.parseColor("#DCE3EA"),
+                        progressTrackBg = Color.parseColor("#E2E8F0"),
+                        titleColor = Color.parseColor("#0F172A"),
+                        bodyColor = Color.parseColor("#334155"),
+                        mutedColor = Color.parseColor("#64748B"),
+                        accentColor = Color.parseColor("#0D9488"),
+                        statusSubtleColor = Color.parseColor("#0F766E"),
+                        distBoxBg = Color.parseColor("#F0FDFA"),
+                        distBoxBorder = Color.parseColor("#0D9488"),
+                        distValueColor = Color.parseColor("#0F172A"),
+                        distUnitColor = Color.parseColor("#0D9488"),
+                        doneBtnBg = Color.parseColor("#0D9488"),
+                        doneBtnText = Color.parseColor("#FFFFFF"),
+                        secondaryBtnBg = Color.parseColor("#E8EEF3"),
+                        secondaryBtnBorder = Color.parseColor("#CBD5E1"),
+                        secondaryBtnText = Color.parseColor("#0F172A"),
+                        snoozeBtnBorder = Color.parseColor("#94A3B8"),
+                        editBtnBg = Color.parseColor("#F0FDFA"),
+                        editBtnBorder = Color.parseColor("#0D9488"),
+                        editBtnText = Color.parseColor("#0F766E"),
+                        directionsBtnBg = Color.parseColor("#EFF6FF"),
+                        directionsBtnBorder = Color.parseColor("#0284C7"),
+                        directionsBtnText = Color.parseColor("#0369A1"),
+                        muteActiveBg = Color.parseColor("#CCFBF1"),
+                        muteActiveBorder = Color.parseColor("#0D9488"),
+                        muteActiveText = Color.parseColor("#0F766E"),
+                        muteDisabledBg = Color.parseColor("#F1F5F9"),
+                        muteDisabledBorder = Color.parseColor("#CBD5E1"),
+                        muteDisabledText = Color.parseColor("#64748B"),
+                        closeBtnBg = Color.parseColor("#FEE2E2"),
+                        closeBtnBorder = Color.parseColor("#DC2626"),
+                        closeBtnText = Color.parseColor("#991B1B"),
+                        minBtnBg = Color.parseColor("#E8EEF3"),
+                        minBtnBorder = Color.parseColor("#0D9488"),
+                        minBtnText = Color.parseColor("#0F172A"),
+                        bubbleBg = Color.parseColor("#F5FFFFFF"),
+                        bubbleBorder = Color.parseColor("#0D9488"),
+                        bubbleBadgeText = Color.parseColor("#0F766E"),
+                        bubbleCloseBg = Color.parseColor("#DC2626"),
+                        bubbleCloseBorder = Color.parseColor("#0D9488"),
+                        bubbleCloseText = Color.parseColor("#FFFFFF"),
+                        radarBg = Color.parseColor("#F3F5F7"),
+                        radarGuideStroke = Color.argb(56, 13, 148, 136),
+                        radarCrosshairStroke = Color.argb(41, 13, 148, 136),
+                        radarBoundaryStroke = Color.parseColor("#0D9488"),
+                        radarRadiusText = Color.parseColor("#0F766E"),
+                        radarCenterFill = Color.argb(56, 13, 148, 136),
+                        radarCenterStroke = Color.parseColor("#0D9488"),
+                        radarTargetTitle = Color.parseColor("#0F172A"),
+                        radarNorthColor = Color.parseColor("#DC2626"),
+                        radarEnterTrail = Color.parseColor("#0D9488"),
+                        radarExitTrail = Color.parseColor("#0284C7"),
+                        radarPinBg = Color.parseColor("#FFFFFF"),
+                        radarPinAccent = Color.parseColor("#0D9488"),
+                        radarWaveSecondary = Color.parseColor("#14B8A6")
+                    )
+                }
+            }
+            "light-clean" -> ThemePalette(
+                isDark = false,
+                isMonoline = false,
+                backdropBg = Color.parseColor("#EBFAFAF9"),
+                cardBg = Color.parseColor("#FFFFFF"),
+                cardBorder = Color.parseColor("#4F46E5"),
+                subCardBg = Color.parseColor("#F5F5F4"),
+                subCardTopBg = Color.parseColor("#EEF2FF"),
+                subCardBorder = Color.parseColor("#D6D3D1"),
+                innerBoxBg = Color.parseColor("#F5F5F4"),
+                innerBoxBorder = Color.parseColor("#D6D3D1"),
+                progressTrackBg = Color.parseColor("#E7E5E4"),
+                titleColor = Color.parseColor("#1C1917"),
+                bodyColor = Color.parseColor("#44403C"),
+                mutedColor = Color.parseColor("#78716C"),
+                accentColor = Color.parseColor("#4F46E5"),
+                statusSubtleColor = Color.parseColor("#4338CA"),
+                distBoxBg = Color.parseColor("#EEF2FF"),
+                distBoxBorder = Color.parseColor("#4F46E5"),
+                distValueColor = Color.parseColor("#1C1917"),
+                distUnitColor = Color.parseColor("#4F46E5"),
+                doneBtnBg = Color.parseColor("#4F46E5"),
+                doneBtnText = Color.parseColor("#FFFFFF"),
+                secondaryBtnBg = Color.parseColor("#F5F5F4"),
+                secondaryBtnBorder = Color.parseColor("#D6D3D1"),
+                secondaryBtnText = Color.parseColor("#1C1917"),
+                snoozeBtnBorder = Color.parseColor("#A8A29E"),
+                editBtnBg = Color.parseColor("#EEF2FF"),
+                editBtnBorder = Color.parseColor("#4F46E5"),
+                editBtnText = Color.parseColor("#4338CA"),
+                directionsBtnBg = Color.parseColor("#EFF6FF"),
+                directionsBtnBorder = Color.parseColor("#2563EB"),
+                directionsBtnText = Color.parseColor("#1D4ED8"),
+                muteActiveBg = Color.parseColor("#E0E7FF"),
+                muteActiveBorder = Color.parseColor("#4F46E5"),
+                muteActiveText = Color.parseColor("#4338CA"),
+                muteDisabledBg = Color.parseColor("#F5F5F4"),
+                muteDisabledBorder = Color.parseColor("#D6D3D1"),
+                muteDisabledText = Color.parseColor("#78716C"),
+                closeBtnBg = Color.parseColor("#FEE2E2"),
+                closeBtnBorder = Color.parseColor("#DC2626"),
+                closeBtnText = Color.parseColor("#991B1B"),
+                minBtnBg = Color.parseColor("#F5F5F4"),
+                minBtnBorder = Color.parseColor("#4F46E5"),
+                minBtnText = Color.parseColor("#1C1917"),
+                bubbleBg = Color.parseColor("#F5FFFFFF"),
+                bubbleBorder = Color.parseColor("#4F46E5"),
+                bubbleBadgeText = Color.parseColor("#4338CA"),
+                bubbleCloseBg = Color.parseColor("#DC2626"),
+                bubbleCloseBorder = Color.parseColor("#4F46E5"),
+                bubbleCloseText = Color.parseColor("#FFFFFF"),
+                radarBg = Color.parseColor("#F5F5F4"),
+                radarGuideStroke = Color.argb(51, 79, 70, 229),
+                radarCrosshairStroke = Color.argb(36, 79, 70, 229),
+                radarBoundaryStroke = Color.parseColor("#4F46E5"),
+                radarRadiusText = Color.parseColor("#4338CA"),
+                radarCenterFill = Color.argb(46, 79, 70, 229),
+                radarCenterStroke = Color.parseColor("#4F46E5"),
+                radarTargetTitle = Color.parseColor("#1C1917"),
+                radarNorthColor = Color.parseColor("#DC2626"),
+                radarEnterTrail = Color.parseColor("#4F46E5"),
+                radarExitTrail = Color.parseColor("#0284C7"),
+                radarPinBg = Color.parseColor("#FFFFFF"),
+                radarPinAccent = Color.parseColor("#4F46E5"),
+                radarWaveSecondary = Color.parseColor("#818CF8")
+            )
+            "jade_warm_light" -> ThemePalette(
+                isDark = false,
+                isMonoline = false,
+                backdropBg = Color.parseColor("#EBF7F6F0"),
+                cardBg = Color.parseColor("#FFFFFF"),
+                cardBorder = Color.parseColor("#168779"),
+                subCardBg = Color.parseColor("#EFEFE8"),
+                subCardTopBg = Color.parseColor("#DDEFEA"),
+                subCardBorder = Color.parseColor("#DDE1DA"),
+                innerBoxBg = Color.parseColor("#EFEFE8"),
+                innerBoxBorder = Color.parseColor("#DDE1DA"),
+                progressTrackBg = Color.parseColor("#DDE1DA"),
+                titleColor = Color.parseColor("#202A29"),
+                bodyColor = Color.parseColor("#3D4B49"),
+                mutedColor = Color.parseColor("#5C6B68"),
+                accentColor = Color.parseColor("#168779"),
+                statusSubtleColor = Color.parseColor("#11695E"),
+                distBoxBg = Color.parseColor("#DDEFEA"),
+                distBoxBorder = Color.parseColor("#168779"),
+                distValueColor = Color.parseColor("#202A29"),
+                distUnitColor = Color.parseColor("#168779"),
+                doneBtnBg = Color.parseColor("#168779"),
+                doneBtnText = Color.parseColor("#FFFFFF"),
+                secondaryBtnBg = Color.parseColor("#EFEFE8"),
+                secondaryBtnBorder = Color.parseColor("#DDE1DA"),
+                secondaryBtnText = Color.parseColor("#202A29"),
+                snoozeBtnBorder = Color.parseColor("#94A3B8"),
+                editBtnBg = Color.parseColor("#DDEFEA"),
+                editBtnBorder = Color.parseColor("#168779"),
+                editBtnText = Color.parseColor("#11695E"),
+                directionsBtnBg = Color.parseColor("#E6F2F8"),
+                directionsBtnBorder = Color.parseColor("#0284C7"),
+                directionsBtnText = Color.parseColor("#0369A1"),
+                muteActiveBg = Color.parseColor("#DDEFEA"),
+                muteActiveBorder = Color.parseColor("#168779"),
+                muteActiveText = Color.parseColor("#11695E"),
+                muteDisabledBg = Color.parseColor("#EFEFE8"),
+                muteDisabledBorder = Color.parseColor("#DDE1DA"),
+                muteDisabledText = Color.parseColor("#5C6B68"),
+                closeBtnBg = Color.parseColor("#FEE2E2"),
+                closeBtnBorder = Color.parseColor("#DC2626"),
+                closeBtnText = Color.parseColor("#991B1B"),
+                minBtnBg = Color.parseColor("#EFEFE8"),
+                minBtnBorder = Color.parseColor("#168779"),
+                minBtnText = Color.parseColor("#202A29"),
+                bubbleBg = Color.parseColor("#F5FFFFFF"),
+                bubbleBorder = Color.parseColor("#168779"),
+                bubbleBadgeText = Color.parseColor("#11695E"),
+                bubbleCloseBg = Color.parseColor("#DC2626"),
+                bubbleCloseBorder = Color.parseColor("#168779"),
+                bubbleCloseText = Color.parseColor("#FFFFFF"),
+                radarBg = Color.parseColor("#EFEFE8"),
+                radarGuideStroke = Color.argb(56, 22, 135, 121),
+                radarCrosshairStroke = Color.argb(41, 22, 135, 121),
+                radarBoundaryStroke = Color.parseColor("#168779"),
+                radarRadiusText = Color.parseColor("#11695E"),
+                radarCenterFill = Color.argb(56, 22, 135, 121),
+                radarCenterStroke = Color.parseColor("#168779"),
+                radarTargetTitle = Color.parseColor("#202A29"),
+                radarNorthColor = Color.parseColor("#DC2626"),
+                radarEnterTrail = Color.parseColor("#168779"),
+                radarExitTrail = Color.parseColor("#0284C7"),
+                radarPinBg = Color.parseColor("#FFFFFF"),
+                radarPinAccent = Color.parseColor("#168779"),
+                radarWaveSecondary = Color.parseColor("#2DD4BF")
+            )
+            "midnight_blue_silver" -> ThemePalette(
+                isDark = true,
+                isMonoline = false,
+                backdropBg = Color.parseColor("#EB101722"),
+                cardBg = Color.parseColor("#202B3A"),
+                cardBorder = Color.parseColor("#9CBCE0"),
+                subCardBg = Color.parseColor("#172130"),
+                subCardTopBg = Color.parseColor("#293648"),
+                subCardBorder = Color.parseColor("#39475A"),
+                innerBoxBg = Color.parseColor("#172130"),
+                innerBoxBorder = Color.parseColor("#39475A"),
+                progressTrackBg = Color.parseColor("#39475A"),
+                titleColor = Color.parseColor("#F0F3F7"),
+                bodyColor = Color.parseColor("#C5D9EE"),
+                mutedColor = Color.parseColor("#B1BBC9"),
+                accentColor = Color.parseColor("#9CBCE0"),
+                statusSubtleColor = Color.parseColor("#C5D9EE"),
+                distBoxBg = Color.parseColor("#101722"),
+                distBoxBorder = Color.parseColor("#9CBCE0"),
+                distValueColor = Color.parseColor("#F0F3F7"),
+                distUnitColor = Color.parseColor("#9CBCE0"),
+                doneBtnBg = Color.parseColor("#9CBCE0"),
+                doneBtnText = Color.parseColor("#101722"),
+                secondaryBtnBg = Color.parseColor("#172130"),
+                secondaryBtnBorder = Color.parseColor("#39475A"),
+                secondaryBtnText = Color.parseColor("#F0F3F7"),
+                snoozeBtnBorder = Color.parseColor("#9CBCE0"),
+                editBtnBg = Color.parseColor("#293648"),
+                editBtnBorder = Color.parseColor("#9CBCE0"),
+                editBtnText = Color.parseColor("#C5D9EE"),
+                directionsBtnBg = Color.parseColor("#172130"),
+                directionsBtnBorder = Color.parseColor("#9CBCE0"),
+                directionsBtnText = Color.parseColor("#C5D9EE"),
+                muteActiveBg = Color.parseColor("#293648"),
+                muteActiveBorder = Color.parseColor("#9CBCE0"),
+                muteActiveText = Color.parseColor("#F0F3F7"),
+                muteDisabledBg = Color.parseColor("#172130"),
+                muteDisabledBorder = Color.parseColor("#39475A"),
+                muteDisabledText = Color.parseColor("#B1BBC9"),
+                closeBtnBg = Color.parseColor("#3B121D"),
+                closeBtnBorder = Color.parseColor("#F43F5E"),
+                closeBtnText = Color.parseColor("#FCA5A5"),
+                minBtnBg = Color.parseColor("#172130"),
+                minBtnBorder = Color.parseColor("#9CBCE0"),
+                minBtnText = Color.parseColor("#F0F3F7"),
+                bubbleBg = Color.parseColor("#F5202B3A"),
+                bubbleBorder = Color.parseColor("#9CBCE0"),
+                bubbleBadgeText = Color.parseColor("#F0F3F7"),
+                bubbleCloseBg = Color.parseColor("#E11D48"),
+                bubbleCloseBorder = Color.parseColor("#9CBCE0"),
+                bubbleCloseText = Color.parseColor("#FFFFFF"),
+                radarBg = Color.parseColor("#101722"),
+                radarGuideStroke = Color.argb(56, 156, 188, 224),
+                radarCrosshairStroke = Color.argb(38, 156, 188, 224),
+                radarBoundaryStroke = Color.parseColor("#9CBCE0"),
+                radarRadiusText = Color.parseColor("#C5D9EE"),
+                radarCenterFill = Color.argb(61, 156, 188, 224),
+                radarCenterStroke = Color.parseColor("#C5D9EE"),
+                radarTargetTitle = Color.parseColor("#F0F3F7"),
+                radarNorthColor = Color.parseColor("#EF4444"),
+                radarEnterTrail = Color.parseColor("#C5D9EE"),
+                radarExitTrail = Color.parseColor("#60A5FA"),
+                radarPinBg = Color.parseColor("#101722"),
+                radarPinAccent = Color.parseColor("#9CBCE0"),
+                radarWaveSecondary = Color.parseColor("#C5D9EE")
+            )
+            "sketch-contrast" -> ThemePalette(
+                isDark = true,
+                isMonoline = false,
+                backdropBg = Color.parseColor("#EB1D1322"),
+                cardBg = Color.parseColor("#2A1B30"),
+                cardBorder = Color.parseColor("#EC4899"),
+                subCardBg = Color.parseColor("#1D1322"),
+                subCardTopBg = Color.parseColor("#392442"),
+                subCardBorder = Color.parseColor("#523360"),
+                innerBoxBg = Color.parseColor("#1D1322"),
+                innerBoxBorder = Color.parseColor("#523360"),
+                progressTrackBg = Color.parseColor("#462A53"),
+                titleColor = Color.parseColor("#FDF2F8"),
+                bodyColor = Color.parseColor("#F5D0FE"),
+                mutedColor = Color.parseColor("#D8B4E2"),
+                accentColor = Color.parseColor("#F472B6"),
+                statusSubtleColor = Color.parseColor("#F9A8D4"),
+                distBoxBg = Color.parseColor("#1D1322"),
+                distBoxBorder = Color.parseColor("#EC4899"),
+                distValueColor = Color.parseColor("#FDF2F8"),
+                distUnitColor = Color.parseColor("#F472B6"),
+                doneBtnBg = Color.parseColor("#DB2777"),
+                doneBtnText = Color.parseColor("#FFFFFF"),
+                secondaryBtnBg = Color.parseColor("#392442"),
+                secondaryBtnBorder = Color.parseColor("#5E3A6E"),
+                secondaryBtnText = Color.parseColor("#FDF2F8"),
+                snoozeBtnBorder = Color.parseColor("#F472B6"),
+                editBtnBg = Color.parseColor("#392442"),
+                editBtnBorder = Color.parseColor("#F472B6"),
+                editBtnText = Color.parseColor("#F9A8D4"),
+                directionsBtnBg = Color.parseColor("#1D1322"),
+                directionsBtnBorder = Color.parseColor("#C084FC"),
+                directionsBtnText = Color.parseColor("#E9D5FF"),
+                muteActiveBg = Color.parseColor("#392442"),
+                muteActiveBorder = Color.parseColor("#EC4899"),
+                muteActiveText = Color.parseColor("#F9A8D4"),
+                muteDisabledBg = Color.parseColor("#1D1322"),
+                muteDisabledBorder = Color.parseColor("#523360"),
+                muteDisabledText = Color.parseColor("#D8B4E2"),
+                closeBtnBg = Color.parseColor("#451226"),
+                closeBtnBorder = Color.parseColor("#F43F5E"),
+                closeBtnText = Color.parseColor("#FDA4AF"),
+                minBtnBg = Color.parseColor("#392442"),
+                minBtnBorder = Color.parseColor("#F472B6"),
+                minBtnText = Color.parseColor("#FDF2F8"),
+                bubbleBg = Color.parseColor("#F52A1B30"),
+                bubbleBorder = Color.parseColor("#EC4899"),
+                bubbleBadgeText = Color.parseColor("#FDF2F8"),
+                bubbleCloseBg = Color.parseColor("#DB2777"),
+                bubbleCloseBorder = Color.parseColor("#F472B6"),
+                bubbleCloseText = Color.parseColor("#FFFFFF"),
+                radarBg = Color.parseColor("#160E1A"),
+                radarGuideStroke = Color.argb(56, 236, 72, 153),
+                radarCrosshairStroke = Color.argb(38, 236, 72, 153),
+                radarBoundaryStroke = Color.parseColor("#EC4899"),
+                radarRadiusText = Color.parseColor("#F9A8D4"),
+                radarCenterFill = Color.argb(64, 236, 72, 153),
+                radarCenterStroke = Color.parseColor("#F472B6"),
+                radarTargetTitle = Color.parseColor("#F5D0FE"),
+                radarNorthColor = Color.parseColor("#F43F5E"),
+                radarEnterTrail = Color.parseColor("#F472B6"),
+                radarExitTrail = Color.parseColor("#C084FC"),
+                radarPinBg = Color.parseColor("#160E1A"),
+                radarPinAccent = Color.parseColor("#F472B6"),
+                radarWaveSecondary = Color.parseColor("#F9A8D4")
             )
             else -> ThemePalette(
+                isDark = true,
+                isMonoline = false,
+                backdropBg = Color.parseColor("#EB07070D"),
                 cardBg = Color.parseColor("#101222"),
                 cardBorder = Color.parseColor("#FF8C00"),
+                subCardBg = Color.parseColor("#0E0F1B"),
+                subCardTopBg = Color.parseColor("#191C33"),
+                subCardBorder = Color.parseColor("#22253E"),
+                innerBoxBg = Color.parseColor("#07070D"),
+                innerBoxBorder = Color.parseColor("#22253E"),
+                progressTrackBg = Color.parseColor("#1E2036"),
                 titleColor = Color.parseColor("#F3F4F8"),
                 bodyColor = Color.parseColor("#C7CBF0"),
                 mutedColor = Color.parseColor("#8A90BD"),
                 accentColor = Color.parseColor("#FF8C00"),
+                statusSubtleColor = Color.parseColor("#FDBA74"),
+                distBoxBg = Color.parseColor("#07070D"),
+                distBoxBorder = Color.parseColor("#FF8C00"),
+                distValueColor = Color.parseColor("#FEF08A"),
+                distUnitColor = Color.parseColor("#FDBA74"),
                 doneBtnBg = Color.parseColor("#FF8C00"),
                 doneBtnText = Color.parseColor("#FFFFFF"),
                 secondaryBtnBg = Color.parseColor("#191C33"),
                 secondaryBtnBorder = Color.parseColor("#282C4A"),
                 secondaryBtnText = Color.parseColor("#F3F4F8"),
+                snoozeBtnBorder = Color.parseColor("#CBD5E1"),
                 editBtnBg = Color.parseColor("#191C33"),
                 editBtnBorder = Color.parseColor("#6366F1"),
-                editBtnText = Color.parseColor("#818CF8")
+                editBtnText = Color.parseColor("#818CF8"),
+                directionsBtnBg = Color.parseColor("#14172C"),
+                directionsBtnBorder = Color.parseColor("#818CF8"),
+                directionsBtnText = Color.parseColor("#C7CBF0"),
+                muteActiveBg = Color.parseColor("#261910"),
+                muteActiveBorder = Color.parseColor("#FF8C00"),
+                muteActiveText = Color.parseColor("#FDE68A"),
+                muteDisabledBg = Color.parseColor("#191C33"),
+                muteDisabledBorder = Color.parseColor("#282C4A"),
+                muteDisabledText = Color.parseColor("#8A90BD"),
+                closeBtnBg = Color.parseColor("#3B0A14"),
+                closeBtnBorder = Color.parseColor("#F43F5E"),
+                closeBtnText = Color.parseColor("#FCA5A5"),
+                minBtnBg = Color.parseColor("#191C33"),
+                minBtnBorder = Color.parseColor("#FF8C00"),
+                minBtnText = Color.parseColor("#F3F4F8"),
+                bubbleBg = Color.parseColor("#F5101222"),
+                bubbleBorder = Color.parseColor("#FF8C00"),
+                bubbleBadgeText = Color.parseColor("#FDE68A"),
+                bubbleCloseBg = Color.parseColor("#E11D48"),
+                bubbleCloseBorder = Color.parseColor("#FF8C00"),
+                bubbleCloseText = Color.parseColor("#FFFFFF"),
+                radarBg = Color.parseColor("#07070D"),
+                radarGuideStroke = Color.argb(51, 99, 102, 241),
+                radarCrosshairStroke = Color.argb(36, 99, 102, 241),
+                radarBoundaryStroke = Color.parseColor("#6366F1"),
+                radarRadiusText = Color.parseColor("#818CF8"),
+                radarCenterFill = Color.argb(71, 99, 102, 241),
+                radarCenterStroke = Color.parseColor("#818CF8"),
+                radarTargetTitle = Color.parseColor("#C7CBF0"),
+                radarNorthColor = Color.parseColor("#EF4444"),
+                radarEnterTrail = Color.parseColor("#FF8C00"),
+                radarExitTrail = Color.parseColor("#38BDF8"),
+                radarPinBg = Color.parseColor("#07070D"),
+                radarPinAccent = Color.parseColor("#FF8C00"),
+                radarWaveSecondary = Color.parseColor("#FDBA74")
             )
+        }
+    }
+
+    private fun makeMonolineBackdropDrawable(): Drawable {
+        val step = dp(16f).toFloat().coerceAtLeast(16f)
+        val dotRadius = dp(1f).toFloat().coerceAtLeast(1.2f)
+        val bgColor = Color.parseColor("#080A0F")
+        val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = Color.parseColor("#141923")
+        }
+        return object : Drawable() {
+            override fun draw(canvas: Canvas) {
+                canvas.drawColor(bgColor)
+                val b = this.bounds
+                var y = b.top + step * 0.5f
+                while (y < b.bottom) {
+                    var x = b.left + step * 0.5f
+                    while (x < b.right) {
+                        canvas.drawCircle(x, y, dotRadius, dotPaint)
+                        x += step
+                    }
+                    y += step
+                }
+            }
+            override fun setAlpha(alpha: Int) {
+                dotPaint.alpha = alpha
+            }
+            override fun setColorFilter(colorFilter: ColorFilter?) {
+                dotPaint.colorFilter = colorFilter
+            }
+            @Suppress("OVERRIDE_DEPRECATION")
+            override fun getOpacity(): Int = PixelFormat.OPAQUE
+        }
+    }
+
+    private fun makeMonolinePinDrawable(): Drawable {
+        val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+            color = Color.parseColor("#F1F5F9")
+        }
+        val path = Path()
+        return object : Drawable() {
+            override fun draw(canvas: Canvas) {
+                val b = this.bounds
+                val side = minOf(b.width(), b.height()).toFloat()
+                if (side <= 0f) return
+                val s = side / 1024f
+                canvas.save()
+                canvas.translate(b.left + (b.width() - side) * 0.5f, b.top + (b.height() - side) * 0.5f)
+                strokePaint.strokeWidth = 68f * s
+                path.reset()
+                path.moveTo(512f * s, 95f * s)
+                path.cubicTo(680f * s, 95f * s, 816f * s, 228f * s, 816f * s, 393.2f * s)
+                path.cubicTo(816f * s, 562f * s, 668f * s, 762f * s, 512f * s, 932f * s)
+                path.cubicTo(356f * s, 762f * s, 208f * s, 562f * s, 208f * s, 393.2f * s)
+                path.cubicTo(208f * s, 228f * s, 344f * s, 95f * s, 512f * s, 95f * s)
+                path.close()
+                canvas.drawPath(path, strokePaint)
+                canvas.drawLine(512f * s, 240f * s, 512f * s, 393.2f * s, strokePaint)
+                canvas.drawLine(512f * s, 393.2f * s, 622f * s, 456f * s, strokePaint)
+                canvas.restore()
+            }
+            override fun setAlpha(alpha: Int) {
+                strokePaint.alpha = alpha
+            }
+            override fun setColorFilter(colorFilter: ColorFilter?) {
+                strokePaint.colorFilter = colorFilter
+            }
+            @Suppress("OVERRIDE_DEPRECATION")
+            override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
         }
     }
 
@@ -7503,15 +8124,17 @@ class YaadAlarmPopupActivity : Activity() {
         return if (isPersian) "\$distText متر" else "\$distText m"
     }
 
-    private fun formatStyledDistanceLabel(distanceMeters: Int, sub10m: Boolean): CharSequence {
+    private fun formatStyledDistanceLabel(distanceMeters: Int, sub10m: Boolean, palette: ThemePalette? = currentPalette): CharSequence {
         val safeDist = distanceMeters.coerceAtLeast(0)
         val distText = if (isPersian) toPersianDigits(safeDist.toString()) else safeDist.toString()
         val unitText = if (isPersian) " متر" else " m"
         val fullText = "\$distText\$unitText"
+        val valColor = palette?.distValueColor ?: Color.parseColor("#FEF08A")
+        val unitColor = palette?.distUnitColor ?: Color.parseColor("#6EE7B7")
         val ss = SpannableString(fullText)
         ss.setSpan(RelativeSizeSpan(1.32f), 0, distText.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        ss.setSpan(ForegroundColorSpan(Color.parseColor("#FEF08A")), 0, distText.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        ss.setSpan(ForegroundColorSpan(Color.parseColor("#6EE7B7")), distText.length, fullText.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        ss.setSpan(ForegroundColorSpan(valColor), 0, distText.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        ss.setSpan(ForegroundColorSpan(unitColor), distText.length, fullText.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         return ss
     }
 
@@ -7545,7 +8168,7 @@ class YaadAlarmPopupActivity : Activity() {
         }
 
         val extraObj = requestJson?.optJSONObject("extra")
-        val themeName = extraObj?.optString("theme", "dark-gold")?.takeIf { it.isNotEmpty() } ?: "dark-gold"
+        val themeName = resolveActiveThemeName(extraObj?.optString("theme", "dark-gold"))
         val lang = extraObj?.optString("language", "fa")?.takeIf { it.isNotEmpty() } ?: "fa"
         isPersian = lang != "en"
         isGeofencePopup = extraObj?.optBoolean("geofence", false) == true
@@ -7609,12 +8232,8 @@ class YaadAlarmPopupActivity : Activity() {
 
         val bodyText = requestJson?.getString("body") ?: ""
 
-        val effectiveTheme = if (isGeofencePopup) {
-            if (isSub10mArrival) "geofence-sub10m" else "geofence-radar"
-        } else {
-            themeName
-        }
-        val palette = resolvePalette(effectiveTheme)
+        val palette = resolvePalette(themeName)
+        currentPalette = palette
         val fromScreenOff = data.getBooleanExtra("yaad_launched_from_screen_off", false) ||
             !isScreenCurrentlyInteractive(this)
         val keepAwakeDurationMs = if (fromScreenOff) {
@@ -7645,12 +8264,8 @@ class YaadAlarmPopupActivity : Activity() {
         }
 
         if (isMinimizedToFloatingBubble && !forceExpand) {
-            val effectiveThemeMin = if (isGeofencePopup) {
-                if (isSub10mArrival) "geofence-sub10m" else "geofence-radar"
-            } else {
-                themeName
-            }
-            val minPalette = resolvePalette(effectiveThemeMin)
+            val minPalette = resolvePalette(themeName)
+            currentPalette = minPalette
             if (attachFloatingOverlayAndCloseActivity(minPalette, initialDistance, promptOverlayIfMissing = false)) {
                 return
             }
@@ -7895,7 +8510,11 @@ class YaadAlarmPopupActivity : Activity() {
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.MATCH_PARENT
         )
-        root.setBackgroundColor(Color.parseColor("#E6021411"))
+        if (palette.isMonoline) {
+            root.background = makeMonolineBackdropDrawable()
+        } else {
+            root.setBackgroundColor(palette.backdropBg)
+        }
         root.setPadding(dp(12f), dp(24f), dp(12f), dp(16f))
 
         val outerContainer = LinearLayout(this)
@@ -7909,9 +8528,14 @@ class YaadAlarmPopupActivity : Activity() {
         )
 
         val multiCountStr = if (isPersian) toPersianDigits(itemsArr.length().toString()) else itemsArr.length().toString()
+        val multiCenterTitle = if (palette.isMonoline) {
+            if (isPersian) "\$multiCountStr یادآور مکانی فعال" else "\$multiCountStr Active Geofences"
+        } else {
+            if (isPersian) "📍 \$multiCountStr یادآور مکانی فعال" else "📍 \$multiCountStr Active Geofences"
+        }
         val multiControlBar = buildTopWindowControlBar(
-            centerLabel = if (isPersian) "📍 \$multiCountStr یادآور مکانی فعال" else "📍 \$multiCountStr Active Geofences",
-            accentColor = palette.accentColor,
+            centerLabel = multiCenterTitle,
+            palette = palette,
             onCloseCompletely = {
                 for (idx in 0 until itemsArr.length()) {
                     val obj = itemsArr.optJSONObject(idx) ?: continue
@@ -7948,12 +8572,27 @@ class YaadAlarmPopupActivity : Activity() {
         fun updateAllMuteLabels() {
             val isMuted = YaadGeofenceService.isGeofenceAudioMuted()
             val label = if (isMuted) {
-                if (isPersian) "🔊 وصل صدا" else "🔊 Unmute"
+                if (palette.isMonoline) {
+                    if (isPersian) "وصل صدا" else "Unmute"
+                } else {
+                    if (isPersian) "🔊 وصل صدا" else "🔊 Unmute"
+                }
             } else {
-                if (isPersian) "🔇 قطع صدا" else "🔇 Mute"
+                if (palette.isMonoline) {
+                    if (isPersian) "قطع صدا" else "Mute"
+                } else {
+                    if (isPersian) "🔇 قطع صدا" else "🔇 Mute"
+                }
             }
             for (tv in muteBtnViews) {
                 tv.text = label
+                tv.setTextColor(if (isMuted) palette.muteDisabledText else palette.muteActiveText)
+                tv.background = makeRoundedDrawable(
+                    if (isMuted) palette.muteDisabledBg else palette.muteActiveBg,
+                    if (isMuted) palette.muteDisabledBorder else palette.muteActiveBorder,
+                    1.2f,
+                    14f
+                )
             }
         }
 
@@ -7973,8 +8612,8 @@ class YaadAlarmPopupActivity : Activity() {
             card.orientation = LinearLayout.VERTICAL
             card.setPadding(dp(14f), dp(12f), dp(14f), dp(12f))
             card.background = makeRoundedDrawable(
-                if (isTopPriority) Color.parseColor("#063830") else Color.parseColor("#04221D"),
-                if (isTopPriority) palette.accentColor else Color.argb(110, 16, 185, 129),
+                if (isTopPriority) palette.subCardTopBg else palette.subCardBg,
+                if (isTopPriority) palette.cardBorder else palette.subCardBorder,
                 if (isTopPriority) 2.0f else 1.2f,
                 18f
             )
@@ -7996,7 +8635,7 @@ class YaadAlarmPopupActivity : Activity() {
 
             val titleRow = TextView(this)
             titleRow.text = itemTitle
-            titleRow.setTextColor(Color.WHITE)
+            titleRow.setTextColor(palette.titleColor)
             titleRow.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f)
             titleRow.typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
             titleRow.maxLines = 2
@@ -8006,14 +8645,14 @@ class YaadAlarmPopupActivity : Activity() {
             headerRow.addView(titleRow)
 
             val distTv = TextView(this)
-            distTv.text = formatStyledDistanceLabel(itemDist, false)
-            distTv.setTextColor(Color.parseColor("#FEF08A"))
+            distTv.text = formatStyledDistanceLabel(itemDist, false, palette)
+            distTv.setTextColor(palette.distValueColor)
             distTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
             distTv.typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
             distTv.setPadding(dp(12f), dp(6f), dp(12f), dp(6f))
             distTv.background = makeRoundedDrawable(
-                Color.parseColor("#03221D"),
-                Color.parseColor("#FBBF24"),
+                palette.distBoxBg,
+                palette.distBoxBorder,
                 1.5f,
                 12f
             )
@@ -8029,7 +8668,7 @@ class YaadAlarmPopupActivity : Activity() {
             // Radius Badge
             val radiusRowTv = TextView(this)
             radiusRowTv.text = formatRadiusLabel(itemRadius)
-            radiusRowTv.setTextColor(Color.parseColor("#6EE7B7"))
+            radiusRowTv.setTextColor(palette.statusSubtleColor)
             radiusRowTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             radiusRowTv.setTypeface(Typeface.DEFAULT_BOLD)
             val radiusLp = LinearLayout.LayoutParams(
@@ -8044,7 +8683,7 @@ class YaadAlarmPopupActivity : Activity() {
             val cleanCardBody = itemBody.replace("\\n", " ").trim()
             val statusTv = TextView(this)
             statusTv.text = cleanCardBody
-            statusTv.setTextColor(Color.parseColor("#D1FAE5"))
+            statusTv.setTextColor(palette.bodyColor)
             statusTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             statusTv.setTypeface(Typeface.DEFAULT_BOLD)
             statusTv.maxLines = 1
@@ -8088,9 +8727,9 @@ class YaadAlarmPopupActivity : Activity() {
 
             snoozeMinusBtn = buildActionButton(
                 text = "−",
-                bgColor = Color.parseColor("#451A03"),
-                borderColor = Color.parseColor("#B45309"),
-                textColor = Color.parseColor("#FDE68A"),
+                bgColor = palette.secondaryBtnBg,
+                borderColor = palette.secondaryBtnBorder,
+                textColor = palette.secondaryBtnText,
                 strokeDp = 1.2f
             ) {
                 if (cardSnoozeMinutes > 5) {
@@ -8106,9 +8745,9 @@ class YaadAlarmPopupActivity : Activity() {
 
             passThroughSnoozeBtn = buildActionButton(
                 text = formatGeofenceSnoozeLabel(cardSnoozeMinutes),
-                bgColor = Color.parseColor("#78350F"),
-                borderColor = Color.parseColor("#CBD5E1"),
-                textColor = Color.parseColor("#FEF3C7"),
+                bgColor = palette.secondaryBtnBg,
+                borderColor = palette.snoozeBtnBorder,
+                textColor = palette.secondaryBtnText,
                 strokeDp = 2.0f
             ) {
                 YaadGeofenceService.setGeofenceItemMinimizedState(this, itemId, false, notifyWebView = true)
@@ -8125,9 +8764,9 @@ class YaadAlarmPopupActivity : Activity() {
 
             snoozePlusBtn = buildActionButton(
                 text = "+",
-                bgColor = Color.parseColor("#451A03"),
-                borderColor = Color.parseColor("#B45309"),
-                textColor = Color.parseColor("#FDE68A"),
+                bgColor = palette.secondaryBtnBg,
+                borderColor = palette.secondaryBtnBorder,
+                textColor = palette.secondaryBtnText,
                 strokeDp = 1.2f
             ) {
                 if (cardSnoozeMinutes < 120) {
@@ -8159,10 +8798,10 @@ class YaadAlarmPopupActivity : Activity() {
             btnRow.layoutParams = btnRowLp
 
             val muteBtn = buildActionButton(
-                text = if (isPersian) "🔇 قطع صدا" else "🔇 Mute",
-                bgColor = Color.parseColor("#451A03"),
-                borderColor = Color.parseColor("#F59E0B"),
-                textColor = Color.parseColor("#FDE68A"),
+                text = if (palette.isMonoline) (if (isPersian) "قطع صدا" else "Mute") else (if (isPersian) "🔇 قطع صدا" else "🔇 Mute"),
+                bgColor = palette.muteActiveBg,
+                borderColor = palette.muteActiveBorder,
+                textColor = palette.muteActiveText,
                 strokeDp = 1.2f
             ) {
                 YaadGeofenceService.toggleGeofenceAudioMute(this)
@@ -8171,7 +8810,7 @@ class YaadAlarmPopupActivity : Activity() {
             muteBtnViews.add(muteBtn)
 
             val stopBtn = buildActionButton(
-                text = if (isPersian) "⏹ توقف" else "⏹ Stop",
+                text = if (palette.isMonoline) (if (isPersian) "توقف" else "Stop") else (if (isPersian) "⏹ توقف" else "⏹ Stop"),
                 bgColor = palette.doneBtnBg,
                 borderColor = Color.TRANSPARENT,
                 textColor = palette.doneBtnText,
@@ -8186,10 +8825,10 @@ class YaadAlarmPopupActivity : Activity() {
             }
 
             val dirBtn = buildActionButton(
-                text = if (isPersian) "🧭 مسیریابی" else "🧭 Directions",
-                bgColor = Color.parseColor("#0C4A6E"),
-                borderColor = Color.parseColor("#38BDF8"),
-                textColor = Color.parseColor("#E0F2FE"),
+                text = if (palette.isMonoline) (if (isPersian) "مسیریابی" else "Directions") else (if (isPersian) "🧭 مسیریابی" else "🧭 Directions"),
+                bgColor = palette.directionsBtnBg,
+                borderColor = palette.directionsBtnBorder,
+                textColor = palette.directionsBtnText,
                 strokeDp = 1.2f
             ) {
                 YaadGeofenceService.pauseGeofenceItemTemporarily(this, itemId, 30 * 60_000L, itemNotifId)
@@ -8200,7 +8839,7 @@ class YaadAlarmPopupActivity : Activity() {
             }
 
             val edBtn = buildActionButton(
-                text = if (isPersian) "✎ ویرایش" else "✎ Edit",
+                text = if (palette.isMonoline) (if (isPersian) "ویرایش" else "Edit") else (if (isPersian) "✎ ویرایش" else "✎ Edit"),
                 bgColor = palette.editBtnBg,
                 borderColor = palette.editBtnBorder,
                 textColor = palette.editBtnText,
@@ -8216,10 +8855,8 @@ class YaadAlarmPopupActivity : Activity() {
                     val newExtra = JSObject()
                     newExtra.put("geofence", true)
                     newExtra.put("geofenceItemId", itemId)
-                    if (prevExtra != null) {
-                        newExtra.put("theme", prevExtra.optString("theme", "dark-gold"))
-                        newExtra.put("language", prevExtra.optString("language", "fa"))
-                    }
+                    newExtra.put("theme", resolveActiveThemeName(prevExtra?.optString("theme", "dark-gold")))
+                    newExtra.put("language", prevExtra?.optString("language", "fa") ?: "fa")
                     itemReq.put("extra", newExtra)
                     requestJson = itemReq
                     sourceJson = itemReq.toString()
@@ -8275,7 +8912,11 @@ class YaadAlarmPopupActivity : Activity() {
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.MATCH_PARENT
         )
-        root.setBackgroundColor(Color.parseColor("#E6021411"))
+        if (palette.isMonoline) {
+            root.background = makeMonolineBackdropDrawable()
+        } else {
+            root.setBackgroundColor(palette.backdropBg)
+        }
         root.setPadding(dp(6f), dp(14f), dp(6f), dp(10f))
 
         val cardContainer = LinearLayout(this)
@@ -8298,9 +8939,14 @@ class YaadAlarmPopupActivity : Activity() {
         )
 
         // Top Window Control Bar: Left = Close Completely (✕), Right = Minimize Temporarily (—)
+        val geoBarTitle = if (palette.isMonoline) {
+            if (isPersian) "رادار هوشمند یاد" else "YAAD Live Radar"
+        } else {
+            if (isPersian) "📍 رادار هوشمند یاد" else "📍 YAAD Live Radar"
+        }
         val geoControlBar = buildTopWindowControlBar(
-            centerLabel = if (isPersian) "📍 رادار هوشمند یاد" else "📍 YAAD Live Radar",
-            accentColor = palette.accentColor,
+            centerLabel = geoBarTitle,
+            palette = palette,
             onCloseCompletely = {
                 countDownTimer?.cancel()
                 stopPulseAnimators()
@@ -8328,8 +8974,8 @@ class YaadAlarmPopupActivity : Activity() {
         topTitleBox.gravity = Gravity.CENTER
         topTitleBox.setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
         topTitleBox.background = makeRoundedDrawable(
-            Color.parseColor("#074239"),
-            palette.accentColor,
+            palette.subCardTopBg,
+            palette.cardBorder,
             1.8f,
             16f
         )
@@ -8341,7 +8987,7 @@ class YaadAlarmPopupActivity : Activity() {
         val titleTv = TextView(this)
         titleTv.text = titleStr
         titleTv.gravity = Gravity.CENTER
-        titleTv.setTextColor(Color.WHITE)
+        titleTv.setTextColor(palette.titleColor)
         titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 28f)
         titleTv.typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
         titleTv.maxLines = 2
@@ -8352,7 +8998,7 @@ class YaadAlarmPopupActivity : Activity() {
         val bodyTv = TextView(this)
         bodyTv.text = cleanBody
         bodyTv.gravity = Gravity.CENTER
-        bodyTv.setTextColor(Color.parseColor("#FDE047"))
+        bodyTv.setTextColor(palette.statusSubtleColor)
         bodyTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
         bodyTv.setTypeface(Typeface.DEFAULT_BOLD)
         bodyTv.maxLines = 1
@@ -8397,7 +9043,8 @@ class YaadAlarmPopupActivity : Activity() {
             initialDistance,
             initialBearing,
             initialMode,
-            isVisualOnlyBanner
+            isVisualOnlyBanner,
+            palette
         )
         radarView.layoutParams = LinearLayout.LayoutParams(radarW, radarH)
         livePolarRadarView = radarView
@@ -8422,8 +9069,8 @@ class YaadAlarmPopupActivity : Activity() {
         distanceCard.gravity = Gravity.CENTER
         distanceCard.setPadding(dp(16f), dp(8f), dp(16f), dp(8f))
         distanceCard.background = makeRoundedDrawable(
-            Color.parseColor("#03221D"),
-            Color.parseColor("#FBBF24"),
+            palette.distBoxBg,
+            palette.distBoxBorder,
             1.8f,
             16f
         )
@@ -8435,9 +9082,9 @@ class YaadAlarmPopupActivity : Activity() {
         distanceCard.layoutParams = distanceCardParams
 
         val liveDistTv = TextView(this)
-        liveDistTv.text = formatStyledDistanceLabel(initialDistance.coerceAtLeast(0), isSub10mArrival)
+        liveDistTv.text = formatStyledDistanceLabel(initialDistance.coerceAtLeast(0), isSub10mArrival, palette)
         liveDistTv.gravity = Gravity.CENTER
-        liveDistTv.setTextColor(Color.parseColor("#FEF08A"))
+        liveDistTv.setTextColor(palette.distValueColor)
         liveDistTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f)
         liveDistTv.typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
         distanceBadgeTextView = liveDistTv
@@ -8446,7 +9093,7 @@ class YaadAlarmPopupActivity : Activity() {
         val radiusTv = TextView(this)
         radiusTv.text = formatRadiusLabel(radiusMeters)
         radiusTv.gravity = Gravity.CENTER
-        radiusTv.setTextColor(Color.parseColor("#A7F3D0"))
+        radiusTv.setTextColor(palette.statusSubtleColor)
         radiusTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
         radiusTv.setTypeface(Typeface.DEFAULT_BOLD)
         val radiusTvParams = LinearLayout.LayoutParams(
@@ -8488,9 +9135,9 @@ class YaadAlarmPopupActivity : Activity() {
 
         snoozeMinusBtn = buildActionButton(
             text = "−",
-            bgColor = Color.parseColor("#451A03"),
-            borderColor = Color.parseColor("#B45309"),
-            textColor = Color.parseColor("#FDE68A"),
+            bgColor = palette.secondaryBtnBg,
+            borderColor = palette.secondaryBtnBorder,
+            textColor = palette.secondaryBtnText,
             strokeDp = 1.2f
         ) {
             if (selectedGeofenceSnoozeMinutes > 5) {
@@ -8506,9 +9153,9 @@ class YaadAlarmPopupActivity : Activity() {
 
         passThroughSnoozeBtn = buildActionButton(
             text = formatGeofenceSnoozeLabel(selectedGeofenceSnoozeMinutes),
-            bgColor = Color.parseColor("#78350F"),
-            borderColor = Color.parseColor("#CBD5E1"),
-            textColor = Color.parseColor("#FEF3C7"),
+            bgColor = palette.secondaryBtnBg,
+            borderColor = palette.snoozeBtnBorder,
+            textColor = palette.secondaryBtnText,
             strokeDp = 2.0f
         ) {
             performSnoozeGeofenceAction(selectedGeofenceSnoozeMinutes)
@@ -8519,9 +9166,9 @@ class YaadAlarmPopupActivity : Activity() {
 
         snoozePlusBtn = buildActionButton(
             text = "+",
-            bgColor = Color.parseColor("#451A03"),
-            borderColor = Color.parseColor("#B45309"),
-            textColor = Color.parseColor("#FDE68A"),
+            bgColor = palette.secondaryBtnBg,
+            borderColor = palette.secondaryBtnBorder,
+            textColor = palette.secondaryBtnText,
             strokeDp = 1.2f
         ) {
             if (selectedGeofenceSnoozeMinutes < 120) {
@@ -8552,19 +9199,26 @@ class YaadAlarmPopupActivity : Activity() {
         row1.layoutParams = row1Params
 
         val muteAudioBtn = buildActionButton(
-            text = if (isPersian) "🔇 قطع صدا" else "🔇 Mute",
-            bgColor = Color.parseColor("#451A03"),
-            borderColor = Color.parseColor("#F59E0B"),
-            textColor = Color.parseColor("#FDE68A"),
+            text = if (palette.isMonoline) (if (isPersian) "قطع صدا" else "Mute") else (if (isPersian) "🔇 قطع صدا" else "🔇 Mute"),
+            bgColor = palette.muteActiveBg,
+            borderColor = palette.muteActiveBorder,
+            textColor = palette.muteActiveText,
             strokeDp = 1.2f
         ) {}
         fun refreshMuteBtnState() {
             val isMuted = YaadGeofenceService.isGeofenceAudioMuted()
             muteAudioBtn.text = if (isMuted) {
-                if (isPersian) "🔊 وصل صدا" else "🔊 Unmute"
+                if (palette.isMonoline) (if (isPersian) "وصل صدا" else "Unmute") else (if (isPersian) "🔊 وصل صدا" else "🔊 Unmute")
             } else {
-                if (isPersian) "🔇 قطع صدا" else "🔇 Mute"
+                if (palette.isMonoline) (if (isPersian) "قطع صدا" else "Mute") else (if (isPersian) "🔇 قطع صدا" else "🔇 Mute")
             }
+            muteAudioBtn.setTextColor(if (isMuted) palette.muteDisabledText else palette.muteActiveText)
+            muteAudioBtn.background = makeRoundedDrawable(
+                if (isMuted) palette.muteDisabledBg else palette.muteActiveBg,
+                if (isMuted) palette.muteDisabledBorder else palette.muteActiveBorder,
+                1.2f,
+                14f
+            )
         }
         refreshMuteBtnState()
         muteAudioBtn.setOnClickListener {
@@ -8575,7 +9229,7 @@ class YaadAlarmPopupActivity : Activity() {
         muteAudioBtn.setPadding(dp(6f), dp(8f), dp(6f), dp(8f))
 
         val gotItBtn = buildActionButton(
-            text = if (isPersian) "⏹ توقف" else "⏹ Stop",
+            text = if (palette.isMonoline) (if (isPersian) "توقف" else "Stop") else (if (isPersian) "⏹ توقف" else "⏹ Stop"),
             bgColor = palette.doneBtnBg,
             borderColor = Color.TRANSPARENT,
             textColor = palette.doneBtnText,
@@ -8603,10 +9257,10 @@ class YaadAlarmPopupActivity : Activity() {
         row2.layoutParams = row2Params
 
         val directionsBtn = buildActionButton(
-            text = if (isPersian) "🧭 مسیریابی" else "🧭 Directions",
-            bgColor = Color.parseColor("#0C4A6E"),
-            borderColor = Color.parseColor("#38BDF8"),
-            textColor = Color.parseColor("#E0F2FE"),
+            text = if (palette.isMonoline) (if (isPersian) "مسیریابی" else "Directions") else (if (isPersian) "🧭 مسیریابی" else "🧭 Directions"),
+            bgColor = palette.directionsBtnBg,
+            borderColor = palette.directionsBtnBorder,
+            textColor = palette.directionsBtnText,
             strokeDp = 1.2f
         ) {
             performDirectionsAction()
@@ -8615,7 +9269,7 @@ class YaadAlarmPopupActivity : Activity() {
         directionsBtn.setPadding(dp(6f), dp(8f), dp(6f), dp(8f))
 
         val editBtn = buildActionButton(
-            text = if (isPersian) "✎ ویرایش" else "✎ Edit",
+            text = if (palette.isMonoline) (if (isPersian) "ویرایش" else "Edit") else (if (isPersian) "✎ ویرایش" else "✎ Edit"),
             bgColor = palette.editBtnBg,
             borderColor = palette.editBtnBorder,
             textColor = palette.editBtnText,
@@ -8677,7 +9331,11 @@ class YaadAlarmPopupActivity : Activity() {
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.MATCH_PARENT
         )
-        root.setBackgroundColor(Color.parseColor("#EB070B14"))
+        if (palette.isMonoline) {
+            root.background = makeMonolineBackdropDrawable()
+        } else {
+            root.setBackgroundColor(palette.backdropBg)
+        }
         root.setPadding(dp(12f), dp(22f), dp(12f), dp(16f))
 
         val cardContainer = LinearLayout(this)
@@ -8698,7 +9356,7 @@ class YaadAlarmPopupActivity : Activity() {
         )
         trackParams.setMargins(dp(18f), dp(14f), dp(18f), 0)
         track.layoutParams = trackParams
-        track.background = makeRoundedDrawable(Color.argb(45, 128, 128, 128), Color.TRANSPARENT, 0f, 3f)
+        track.background = makeRoundedDrawable(palette.progressTrackBg, Color.TRANSPARENT, 0f, 3f)
 
         val fill = View(this)
         fill.layoutParams = FrameLayout.LayoutParams(
@@ -8721,9 +9379,14 @@ class YaadAlarmPopupActivity : Activity() {
 
         // Top Window Control Bar: Left = Close Completely (✕), Right = Minimize Temporarily (—)
         val countText = if (isPersian) toPersianDigits(items.size.toString()) else items.size.toString()
+        val bundledCenterLabel = if (palette.isMonoline) {
+            if (isPersian) "\$countText یادآور همزمان" else "\$countText Simultaneous Reminders"
+        } else {
+            if (isPersian) "🔔 \$countText یادآور همزمان" else "🔔 \$countText Simultaneous Reminders"
+        }
         val bundledControlBar = buildTopWindowControlBar(
-            centerLabel = if (isPersian) "🔔 \$countText یادآور همزمان" else "🔔 \$countText Simultaneous Reminders",
-            accentColor = palette.accentColor,
+            centerLabel = bundledCenterLabel,
+            palette = palette,
             onCloseCompletely = {
                 countDownTimer?.cancel()
                 releaseScreenWakeLock()
@@ -8759,14 +9422,14 @@ class YaadAlarmPopupActivity : Activity() {
         headerRow.addView(brandTv)
 
         val muteBtn = TextView(this)
-        muteBtn.text = if (isPersian) "🔇 قطع صدا" else "🔇 Mute"
-        muteBtn.setTextColor(Color.parseColor("#FDE68A"))
+        muteBtn.text = if (palette.isMonoline) (if (isPersian) "قطع صدا" else "Mute") else (if (isPersian) "🔇 قطع صدا" else "🔇 Mute")
+        muteBtn.setTextColor(palette.muteActiveText)
         muteBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
         muteBtn.setTypeface(Typeface.DEFAULT_BOLD)
         muteBtn.setPadding(dp(10f), dp(6f), dp(10f), dp(6f))
         muteBtn.background = makeRoundedDrawable(
-            Color.parseColor("#451A03"),
-            Color.parseColor("#F59E0B"),
+            palette.muteActiveBg,
+            palette.muteActiveBorder,
             1.2f,
             12f
         )
@@ -8824,8 +9487,8 @@ class YaadAlarmPopupActivity : Activity() {
             itemCard.orientation = LinearLayout.VERTICAL
             itemCard.setPadding(dp(14f), dp(12f), dp(14f), dp(12f))
             itemCard.background = makeRoundedDrawable(
-                Color.argb(42, Color.red(palette.accentColor), Color.green(palette.accentColor), Color.blue(palette.accentColor)),
-                Color.argb(115, Color.red(palette.accentColor), Color.green(palette.accentColor), Color.blue(palette.accentColor)),
+                palette.subCardBg,
+                palette.subCardBorder,
                 1.3f,
                 18f
             )
@@ -8874,7 +9537,7 @@ class YaadAlarmPopupActivity : Activity() {
             itemBtnRow.layoutParams = itemBtnLp
 
             val itemDoneBtn = buildActionButton(
-                text = if (isPersian) "✓ انجام شد" else "✓ Done",
+                text = if (palette.isMonoline) (if (isPersian) "انجام شد" else "Done") else (if (isPersian) "✓ انجام شد" else "✓ Done"),
                 bgColor = palette.doneBtnBg,
                 borderColor = Color.TRANSPARENT,
                 textColor = palette.doneBtnText,
@@ -8895,7 +9558,7 @@ class YaadAlarmPopupActivity : Activity() {
             itemDoneBtn.setPadding(dp(8f), dp(9f), dp(8f), dp(9f))
 
             val itemEditBtn = buildActionButton(
-                text = if (isPersian) "✎ ویرایش" else "✎ Edit",
+                text = if (palette.isMonoline) (if (isPersian) "ویرایش" else "Edit") else (if (isPersian) "✎ ویرایش" else "✎ Edit"),
                 bgColor = palette.editBtnBg,
                 borderColor = palette.editBtnBorder,
                 textColor = palette.editBtnText,
@@ -8965,7 +9628,7 @@ class YaadAlarmPopupActivity : Activity() {
             itemSnoozeBtn = buildActionButton(
                 text = formatTimedSnoozeLabel(itemSnoozeMinutes),
                 bgColor = palette.secondaryBtnBg,
-                borderColor = Color.parseColor("#CBD5E1"),
+                borderColor = palette.snoozeBtnBorder,
                 textColor = palette.secondaryBtnText,
                 strokeDp = 2.0f
             ) {
@@ -9016,7 +9679,7 @@ class YaadAlarmPopupActivity : Activity() {
 
         // Master Batch Actions at bottom: Done All & Snooze All (+/- 5m steps, default 5m)
         val doneAllBtn = buildActionButton(
-            text = if (isPersian) "✓ انجام همه (\$countText مورد)" else "✓ Complete All (\$countText)",
+            text = if (palette.isMonoline) (if (isPersian) "انجام همه (\$countText مورد)" else "Complete All (\$countText)") else (if (isPersian) "✓ انجام همه (\$countText مورد)" else "✓ Complete All (\$countText)"),
             bgColor = palette.doneBtnBg,
             borderColor = Color.TRANSPARENT,
             textColor = palette.doneBtnText,
@@ -9086,7 +9749,7 @@ class YaadAlarmPopupActivity : Activity() {
         snoozeAllBtn = buildActionButton(
             text = formatBundledBatchSnoozeLabel(batchSnoozeMinutes),
             bgColor = palette.secondaryBtnBg,
-            borderColor = Color.parseColor("#CBD5E1"),
+            borderColor = palette.snoozeBtnBorder,
             textColor = palette.secondaryBtnText,
             strokeDp = 2.0f
         ) {
@@ -9162,7 +9825,11 @@ class YaadAlarmPopupActivity : Activity() {
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.MATCH_PARENT
         )
-        root.setBackgroundColor(Color.parseColor("#EB070B14"))
+        if (palette.isMonoline) {
+            root.background = makeMonolineBackdropDrawable()
+        } else {
+            root.setBackgroundColor(palette.backdropBg)
+        }
         root.setPadding(dp(14f), dp(24f), dp(14f), dp(20f))
 
         val cardContainer = LinearLayout(this)
@@ -9186,7 +9853,7 @@ class YaadAlarmPopupActivity : Activity() {
         )
         trackParams.setMargins(dp(20f), dp(16f), dp(20f), 0)
         track.layoutParams = trackParams
-        track.background = makeRoundedDrawable(Color.argb(45, 128, 128, 128), Color.TRANSPARENT, 0f, 3f)
+        track.background = makeRoundedDrawable(palette.progressTrackBg, Color.TRANSPARENT, 0f, 3f)
 
         val fill = View(this)
         val fillParams = FrameLayout.LayoutParams(
@@ -9208,9 +9875,14 @@ class YaadAlarmPopupActivity : Activity() {
 
         // Top Window Control Bar: Left = Close Completely (✕), Right = Minimize Temporarily (—)
         distanceBadgeTextView = null
+        val minimalBarTitle = if (palette.isMonoline) {
+            if (isPersian) "یادآور هوشمند یاد" else "YAAD Smart Reminder"
+        } else {
+            if (isPersian) "🔔 یادآور هوشمند یاد" else "🔔 YAAD Smart Reminder"
+        }
         val minimalControlBar = buildTopWindowControlBar(
-            centerLabel = if (isPersian) "🔔 یادآور هوشمند یاد" else "🔔 YAAD Smart Reminder",
-            accentColor = palette.accentColor,
+            centerLabel = minimalBarTitle,
+            palette = palette,
             onCloseCompletely = {
                 YaadGeofenceService.notifyTimedAlarmClosedOutsideApp(this, reminderId.ifEmpty { "*" })
                 performBackgroundAction("stop")
@@ -9228,19 +9900,27 @@ class YaadAlarmPopupActivity : Activity() {
             val emblemLp = LinearLayout.LayoutParams(emblemSize, emblemSize)
             emblemLp.topMargin = dp(14f)
             emblemFrame.layoutParams = emblemLp
-            emblemFrame.background = makeOvalDrawable(
-                Color.argb(38, Color.red(palette.accentColor), Color.green(palette.accentColor), Color.blue(palette.accentColor)),
-                palette.accentColor,
-                1.8f
-            )
+            emblemFrame.background = if (palette.isMonoline) {
+                makeOvalDrawable(palette.innerBoxBg, palette.cardBorder, 1.5f)
+            } else {
+                makeOvalDrawable(
+                    Color.argb(38, Color.red(palette.accentColor), Color.green(palette.accentColor), Color.blue(palette.accentColor)),
+                    palette.accentColor,
+                    1.8f
+                )
+            }
 
             val appIconView = android.widget.ImageView(this)
-            val notifIconResId = resources.getIdentifier("ic_stat_notification", "drawable", packageName)
-            if (notifIconResId != 0) {
-                appIconView.setImageResource(notifIconResId)
+            if (palette.isMonoline) {
+                appIconView.setImageDrawable(makeMonolinePinDrawable())
             } else {
-                val appDrawable = packageManager.getApplicationIcon(applicationInfo)
-                appIconView.setImageDrawable(appDrawable)
+                val notifIconResId = resources.getIdentifier("ic_stat_notification", "drawable", packageName)
+                if (notifIconResId != 0) {
+                    appIconView.setImageResource(notifIconResId)
+                } else {
+                    val appDrawable = packageManager.getApplicationIcon(applicationInfo)
+                    appIconView.setImageDrawable(appDrawable)
+                }
             }
             appIconView.scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
             val iconSize = dp(38f)
@@ -9274,8 +9954,8 @@ class YaadAlarmPopupActivity : Activity() {
         titleTv.ellipsize = TextUtils.TruncateAt.END
         titleTv.setPadding(dp(16f), dp(12f), dp(16f), dp(12f))
         titleTv.background = makeRoundedDrawable(
-            Color.argb(36, Color.red(palette.accentColor), Color.green(palette.accentColor), Color.blue(palette.accentColor)),
-            Color.argb(120, Color.red(palette.accentColor), Color.green(palette.accentColor), Color.blue(palette.accentColor)),
+            palette.innerBoxBg,
+            palette.innerBoxBorder,
             1.4f,
             16f
         )
@@ -9314,10 +9994,10 @@ class YaadAlarmPopupActivity : Activity() {
 
         // Mute Audio button (قطع صدا) so user can silence the alarm audio while keeping the card open
         val muteBtn = buildActionButton(
-            text = if (isPersian) "🔇 قطع صدا" else "🔇 Mute Audio",
-            bgColor = Color.parseColor("#451A03"),
-            borderColor = Color.parseColor("#F59E0B"),
-            textColor = Color.parseColor("#FDE68A"),
+            text = if (palette.isMonoline) (if (isPersian) "قطع صدا" else "Mute Audio") else (if (isPersian) "🔇 قطع صدا" else "🔇 Mute Audio"),
+            bgColor = palette.muteActiveBg,
+            borderColor = palette.muteActiveBorder,
+            textColor = palette.muteActiveText,
             strokeDp = 1.2f
         ) {
             muteReminderAudioOnly()
@@ -9333,7 +10013,7 @@ class YaadAlarmPopupActivity : Activity() {
 
         // Primary Done Button (✓ انجام شد)
         val doneBtn = buildActionButton(
-            text = if (isPersian) "✓ انجام شد" else "✓ Done",
+            text = if (palette.isMonoline) (if (isPersian) "انجام شد" else "Done") else (if (isPersian) "✓ انجام شد" else "✓ Done"),
             bgColor = palette.doneBtnBg,
             borderColor = Color.TRANSPARENT,
             textColor = palette.doneBtnText,
@@ -9396,7 +10076,7 @@ class YaadAlarmPopupActivity : Activity() {
         snoozeBtn = buildActionButton(
             text = formatTimedSnoozeLabel(selectedTimedSnoozeMinutes),
             bgColor = palette.secondaryBtnBg,
-            borderColor = Color.parseColor("#CBD5E1"),
+            borderColor = palette.snoozeBtnBorder,
             textColor = palette.secondaryBtnText,
             strokeDp = 2.0f
         ) {
@@ -9430,7 +10110,7 @@ class YaadAlarmPopupActivity : Activity() {
 
         // Secondary Row 2: Edit (✎ ویرایش)
         val editBtn = buildActionButton(
-            text = if (isPersian) "✎ ویرایش" else "✎ Edit",
+            text = if (palette.isMonoline) (if (isPersian) "ویرایش" else "Edit") else (if (isPersian) "✎ ویرایش" else "✎ Edit"),
             bgColor = palette.editBtnBg,
             borderColor = palette.editBtnBorder,
             textColor = palette.editBtnText,
@@ -9453,7 +10133,7 @@ class YaadAlarmPopupActivity : Activity() {
 
     private fun buildTopWindowControlBar(
         centerLabel: String,
-        accentColor: Int,
+        palette: ThemePalette,
         onCloseCompletely: () -> Unit,
         onMinimizeTemporarily: () -> Unit
     ): LinearLayout {
@@ -9472,12 +10152,12 @@ class YaadAlarmPopupActivity : Activity() {
         val closeBtn = TextView(this)
         closeBtn.text = "✕"
         closeBtn.gravity = Gravity.CENTER
-        closeBtn.setTextColor(Color.parseColor("#FCA5A5"))
+        closeBtn.setTextColor(palette.closeBtnText)
         closeBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
         closeBtn.setTypeface(Typeface.DEFAULT_BOLD)
         closeBtn.background = makeRoundedDrawable(
-            Color.parseColor("#3B0A14"),
-            Color.parseColor("#F43F5E"),
+            palette.closeBtnBg,
+            palette.closeBtnBorder,
             1.2f,
             12f
         )
@@ -9491,7 +10171,7 @@ class YaadAlarmPopupActivity : Activity() {
         val centerTv = TextView(this)
         centerTv.text = centerLabel
         centerTv.gravity = Gravity.CENTER
-        centerTv.setTextColor(accentColor)
+        centerTv.setTextColor(palette.accentColor)
         centerTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
         centerTv.setTypeface(Typeface.DEFAULT_BOLD)
         centerTv.maxLines = 1
@@ -9507,12 +10187,12 @@ class YaadAlarmPopupActivity : Activity() {
         val minBtn = TextView(this)
         minBtn.text = "—"
         minBtn.gravity = Gravity.CENTER
-        minBtn.setTextColor(Color.parseColor("#E2E8F0"))
+        minBtn.setTextColor(palette.minBtnText)
         minBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
         minBtn.setTypeface(Typeface.DEFAULT_BOLD)
         minBtn.background = makeRoundedDrawable(
-            Color.parseColor("#0F2925"),
-            accentColor,
+            palette.minBtnBg,
+            palette.minBtnBorder,
             1.2f,
             12f
         )
@@ -9543,12 +10223,9 @@ class YaadAlarmPopupActivity : Activity() {
         isMinimizedToFloatingBubble = true
         isMinimizedBubbleState = true
         isOverlayHiddenForForegroundApp = false
-        val effectiveTheme = if (isGeofencePopup) {
-            if (isSub10mArrival) "geofence-sub10m" else "geofence-radar"
-        } else {
-            requestJson?.optJSONObject("extra")?.optString("theme", "dark-gold")?.takeIf { it.isNotEmpty() } ?: "dark-gold"
-        }
+        val effectiveTheme = resolveActiveThemeName(requestJson?.optJSONObject("extra")?.optString("theme", "dark-gold"))
         val palette = resolvePalette(effectiveTheme)
+        currentPalette = palette
         val curDist = requestJson?.optJSONObject("extra")?.optInt("distance", 0) ?: 0
 
         enterFloatingWindowMode()
@@ -9663,8 +10340,8 @@ class YaadAlarmPopupActivity : Activity() {
         bubbleBtn.orientation = LinearLayout.VERTICAL
         bubbleBtn.gravity = Gravity.CENTER
         bubbleBtn.setPadding(dp(6f), dp(6f), dp(6f), dp(5f))
-        val bubbleBgColor = if (isGeofencePopup) Color.parseColor("#042621") else Color.parseColor("#14172C")
-        val bubbleBorderColor = if (isGeofencePopup) Color.parseColor("#10B981") else palette.accentColor
+        val bubbleBgColor = palette.bubbleBg
+        val bubbleBorderColor = palette.bubbleBorder
         bubbleBtn.background = makeRoundedDrawable(bubbleBgColor, bubbleBorderColor, 2.2f, 22f)
         bubbleBtn.elevation = dp(12f).toFloat()
         // Both bubbleBtn and closeBadge use Gravity.TOP or Gravity.LEFT so they are locked to the exact same origin!
@@ -9676,8 +10353,12 @@ class YaadAlarmPopupActivity : Activity() {
 
         try {
             val iconView = android.widget.ImageView(this)
-            val appDrawable = packageManager.getApplicationIcon(applicationInfo)
-            iconView.setImageDrawable(appDrawable)
+            if (palette.isMonoline) {
+                iconView.setImageDrawable(makeMonolinePinDrawable())
+            } else {
+                val appDrawable = packageManager.getApplicationIcon(applicationInfo)
+                iconView.setImageDrawable(appDrawable)
+            }
             iconView.scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
             val iconLp = LinearLayout.LayoutParams(dp(34f), dp(34f))
             iconView.layoutParams = iconLp
@@ -9692,7 +10373,7 @@ class YaadAlarmPopupActivity : Activity() {
             if (isPersian) "یادآور" else "Alert"
         }
         badgeTv.gravity = Gravity.CENTER
-        badgeTv.setTextColor(if (isGeofencePopup) Color.parseColor("#A7F3D0") else Color.parseColor("#FDE68A"))
+        badgeTv.setTextColor(palette.bubbleBadgeText)
         badgeTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
         badgeTv.setTypeface(Typeface.DEFAULT_BOLD)
         badgeTv.setSingleLine(true)
@@ -9761,12 +10442,12 @@ class YaadAlarmPopupActivity : Activity() {
         val closeBadge = TextView(this)
         closeBadge.text = "✕"
         closeBadge.gravity = Gravity.CENTER
-        closeBadge.setTextColor(Color.WHITE)
+        closeBadge.setTextColor(palette.bubbleCloseText)
         closeBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
         closeBadge.setTypeface(Typeface.DEFAULT_BOLD)
         closeBadge.background = makeOvalDrawable(
-            Color.parseColor("#E11D48"),
-            bubbleBorderColor,
+            palette.bubbleCloseBg,
+            palette.bubbleCloseBorder,
             1.8f
         )
         closeBadge.elevation = dp(16f).toFloat()
@@ -9843,8 +10524,18 @@ class YaadAlarmPopupActivity : Activity() {
                 lp.width = 0
                 progressFillView?.layoutParams = lp
             }
-            reminderAudioMutedView?.text = if (isPersian) "🔕 صدا قطع شد (در انتظار واکنش شما)" else "🔕 Audio Muted (Awaiting Action)"
-            reminderAudioMutedView?.alpha = 0.7f
+            reminderAudioMutedView?.let { mv ->
+                mv.text = if (currentPalette?.isMonoline == true) {
+                    if (isPersian) "صدا قطع شد (در انتظار واکنش شما)" else "Audio Muted (Awaiting Action)"
+                } else {
+                    if (isPersian) "🔕 صدا قطع شد (در انتظار واکنش شما)" else "🔕 Audio Muted (Awaiting Action)"
+                }
+                currentPalette?.let { p ->
+                    mv.setTextColor(p.muteDisabledText)
+                    mv.background = makeRoundedDrawable(p.muteDisabledBg, p.muteDisabledBorder, 1.2f, 14f)
+                }
+                mv.alpha = 0.78f
+            }
         } catch (e: Exception) {
         }
         try {
@@ -11279,8 +11970,10 @@ class YaadAlarmPopupActivity : Activity() {
                                     if (cid.isNotEmpty()) incomingIds.add(cid)
                                 }
                                 if (!act.isCurrentlyMultiCardUi || act.multiCardDistanceTextViews.keys != incomingIds) {
-                                    val effTheme = if (sub10m || act.isSub10mArrival) "geofence-sub10m" else "geofence-radar"
-                                    act.buildMultiCardGeofenceUI(act.resolvePalette(effTheme), arr)
+                                    val effTheme = act.resolveActiveThemeName(act.requestJson?.optJSONObject("extra")?.optString("theme", "dark-gold"))
+                                    val p = act.resolvePalette(effTheme)
+                                    act.currentPalette = p
+                                    act.buildMultiCardGeofenceUI(p, arr)
                                 } else {
                                     for (idx in 0 until arr.length()) {
                                         val cObj = arr.optJSONObject(idx) ?: continue
@@ -11290,7 +11983,7 @@ class YaadAlarmPopupActivity : Activity() {
                                             .replace("\\n", " ")
                                             .trim()
                                         val cSub10m = cObj.optBoolean("sub10m", false)
-                                        act.multiCardDistanceTextViews[cid]?.text = act.formatStyledDistanceLabel(cDist, cSub10m)
+                                        act.multiCardDistanceTextViews[cid]?.text = act.formatStyledDistanceLabel(cDist, cSub10m, act.currentPalette)
                                         act.multiCardSubtitleTextViews[cid]?.let { subTv ->
                                             if (cSub.isNotEmpty()) {
                                                 subTv.text = cSub
@@ -11307,7 +12000,9 @@ class YaadAlarmPopupActivity : Activity() {
                         }
 
                         if (act.isCurrentlyMultiCardUi) {
-                            val effTheme = if (sub10m || act.isSub10mArrival) "geofence-sub10m" else "geofence-radar"
+                            val effTheme = act.resolveActiveThemeName(act.requestJson?.optJSONObject("extra")?.optString("theme", "dark-gold"))
+                            val p = act.resolvePalette(effTheme)
+                            act.currentPalette = p
                             val singleTitle = act.cleanLocationTitle.ifEmpty {
                                 act.requestJson?.optString("title", "") ?: ""
                             }
@@ -11315,7 +12010,7 @@ class YaadAlarmPopupActivity : Activity() {
                                 act.requestJson?.optString("body", "") ?: ""
                             }
                             act.buildFullScreenGeofenceUI(
-                                act.resolvePalette(effTheme),
+                                p,
                                 singleTitle,
                                 singleBody,
                                 distanceMeters,
@@ -11326,7 +12021,8 @@ class YaadAlarmPopupActivity : Activity() {
 
                         act.distanceBadgeTextView?.text = act.formatStyledDistanceLabel(
                             distanceMeters,
-                            sub10m || act.isSub10mArrival
+                            sub10m || act.isSub10mArrival,
+                            act.currentPalette
                         )
                         if (subtitleText.isNotEmpty()) {
                             val cleanSub = subtitleText.substringAfter("\\n").trim().ifEmpty { subtitleText.trim() }
@@ -11365,9 +12061,18 @@ class YaadAlarmPopupActivity : Activity() {
                                 lp.width = 0
                                 act.progressFillView?.layoutParams = lp
                             }
-                            act.reminderAudioMutedView?.text =
-                                if (act.isPersian) "🔕 صدا قطع شد (در انتظار واکنش شما)" else "🔕 Audio Muted (Awaiting Action)"
-                            act.reminderAudioMutedView?.alpha = 0.7f
+                            act.reminderAudioMutedView?.let { mv ->
+                                mv.text = if (act.currentPalette?.isMonoline == true) {
+                                    if (act.isPersian) "صدا قطع شد (در انتظار واکنش شما)" else "Audio Muted (Awaiting Action)"
+                                } else {
+                                    if (act.isPersian) "🔕 صدا قطع شد (در انتظار واکنش شما)" else "🔕 Audio Muted (Awaiting Action)"
+                                }
+                                act.currentPalette?.let { p ->
+                                    mv.setTextColor(p.muteDisabledText)
+                                    mv.background = act.makeRoundedDrawable(p.muteDisabledBg, p.muteDisabledBorder, 1.2f, 14f)
+                                }
+                                mv.alpha = 0.78f
+                            }
                         }
                     } catch (e: Exception) {
                     }
@@ -11395,8 +12100,10 @@ class YaadAlarmPopupActivity : Activity() {
                 act.runOnUiThread {
                     try {
                         if (!act.isFinishing && !act.isDestroyed) {
-                            val themeName = act.requestJson?.optJSONObject("extra")?.optString("theme", "dark-gold") ?: "dark-gold"
-                            act.buildBundledTimedRemindersUI(act.resolvePalette(themeName))
+                            val themeName = act.resolveActiveThemeName(act.requestJson?.optJSONObject("extra")?.optString("theme", "dark-gold"))
+                            val p = act.resolvePalette(themeName)
+                            act.currentPalette = p
+                            act.buildBundledTimedRemindersUI(p)
                         }
                     } catch (e: Exception) {
                     }
@@ -12654,7 +13361,7 @@ class YaadGeofenceService : Service(), LocationListener {
                 val radius = item.optInt("radius", 200).coerceAtLeast(20)
                 val rMeters = radius.toDouble()
                 val rcMeters = computeZoneRc(rMeters)
-                val exitWarnMeters = rMeters * EXIT_WARN_FRAC
+                val exitWarnMeters = rcMeters
                 val rawTriggerOn = item.optString("triggerOn", "enter")
                 val triggerOn = when (rawTriggerOn) {
                     "exit" -> "exit"
@@ -13451,7 +14158,7 @@ class YaadGeofenceService : Service(), LocationListener {
             put("bearingDeg", bearingDeg.toDouble())
             put("sonarMode", sonarMode)
             put("language", if (isEn) "en" else "fa")
-            put("theme", if (isSub10m) "geofence-sub10m" else "geofence-radar")
+            put("theme", getActiveAppTheme(this@YaadGeofenceService))
             put("visualOnlyBanner", visualOnlyBanner)
             put("visualOnly", visualOnlyBanner)
             put("visualBannerText", visualBannerText)
@@ -13577,12 +14284,13 @@ class YaadGeofenceService : Service(), LocationListener {
             return sourceJsonStr
         }
 
+        val themeAccentColor = getThemeNotificationAccentColor(this)
         val alertBuilder = NotificationCompat.Builder(this, targetChannelId)
             .setSmallIcon(smallIconRes)
             .setContentTitle(headerTitle)
             .setContentText(notifBody)
             .setStyle(NotificationCompat.BigTextStyle().bigText(notifBody).setBigContentTitle(headerTitle))
-            .setColor(if (visualOnlyBanner || isSub10m) 0xFF059669.toInt() else 0xFF04231F.toInt())
+            .setColor(themeAccentColor)
             .setColorized(true)
             .setPriority(if (showFullScreen) NotificationCompat.PRIORITY_MAX else NotificationCompat.PRIORITY_LOW)
             .setCategory(if (showFullScreen) NotificationCompat.CATEGORY_ALARM else NotificationCompat.CATEGORY_STATUS)
@@ -13619,7 +14327,7 @@ class YaadGeofenceService : Service(), LocationListener {
             .setContentTitle(headerTitle)
             .setContentText(notifBody)
             .setStyle(NotificationCompat.BigTextStyle().bigText(notifBody).setBigContentTitle(headerTitle))
-            .setColor(if (visualOnlyBanner || isSub10m) 0xFF059669.toInt() else 0xFF04231F.toInt())
+            .setColor(themeAccentColor)
             .setColorized(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setCategory(NotificationCompat.CATEGORY_STATUS)
@@ -14027,7 +14735,7 @@ class YaadGeofenceService : Service(), LocationListener {
         private const val C_FRAC = 0.10
         private const val C_FLOOR = 40.0
         private const val C_CAP = 0.35
-        private const val EXIT_WARN_FRAC = 0.50
+        private const val EXIT_WARN_FRAC = 0.10
         private const val EXIT_TTC_SECONDS = 20.0
         private const val EXIT_MAX_LOOKAHEAD_M = 500.0
         private const val EXIT_MIN_OUTWARD_MPS = 1.2
@@ -14400,7 +15108,7 @@ class YaadGeofenceService : Service(), LocationListener {
             fixSec: Double = t
         ): ZoneStepResult {
             val rc = computeZoneRc(rMeters)
-            val exitWarn = rMeters * EXIT_WARN_FRAC
+            val exitWarn = rc
             val accLimit = minOf(ACC_ABS_MAX, maxOf(50.0, rMeters / 2.0))
             if (acc > accLimit) {
                 val fallbackDm = if (state.lastDm.isFinite()) state.lastDm else d
@@ -14550,20 +15258,10 @@ class YaadGeofenceService : Service(), LocationListener {
                 state.cancels = 0
             }
 
-            // 2. Hysteresis margins & combined 50% / 20s-TTC exit threshold
+            // 2. Hysteresis margins & 10% central zone exit threshold
             val hb = computeHystMargin(acc, rMeters)
             val hc = computeHystMargin(acc, rc)
-            val preExitLeadM = if (effOutwardMps >= EXIT_MIN_OUTWARD_MPS) {
-                minOf(EXIT_MAX_LOOKAHEAD_M, effOutwardMps * EXIT_TTC_SECONDS)
-            } else {
-                0.0
-            }
-            val ttcExitWarn = if (preExitLeadM >= 20.0) {
-                maxOf(rMeters * 0.25, rMeters - preExitLeadM)
-            } else {
-                exitWarn
-            }
-            val effectiveExitWarn = minOf(exitWarn, ttcExitWarn)
+            val effectiveExitWarn = exitWarn
 
             // 3. First valid fix
             if (!state.hasInit) {
@@ -14640,7 +15338,7 @@ class YaadGeofenceService : Service(), LocationListener {
             // 5. Outer Boundary (R)
             val exitStartedFromInterior = matchExit && (
                 state.exitPhase == "ACTIVE" ||
-                    (state.exitArmed && state.anchor.isFinite() && state.anchor < maxOf(effectiveExitWarn - minOf(hb, 12.0), rMeters * 0.25))
+                    (state.exitArmed && state.anchor.isFinite() && state.anchor <= effectiveExitWarn + minOf(hb, 8.0))
                 )
             val dispForLeave = if (state.anchor.isFinite()) dm - state.anchor else 0.0
             val leaveMovingOk = movingEvidence(state, sampleSec, acc, dispForLeave, 0.8)
@@ -14651,8 +15349,8 @@ class YaadGeofenceService : Service(), LocationListener {
                     (state.anchor.isFinite() && (dm - state.anchor) >= maxOf(12.0, 1.1 * acc)) ||
                     effOutwardMps >= 0.7
             }
-            val outReqGoodS = if (exitStartedFromInterior || effSpeed >= 2.0) minOf(profile.confirmGoodS, 1.0) else profile.confirmGoodS
-            val outReqPoorS = if (exitStartedFromInterior || effSpeed >= 2.0) minOf(profile.confirmPoorS, 1.5) else profile.confirmPoorS
+            val outReqGoodS = if (exitStartedFromInterior || effSpeed >= 2.0) 0.8 else minOf(profile.confirmGoodS, 1.2)
+            val outReqPoorS = if (exitStartedFromInterior || effSpeed >= 2.0) 1.2 else minOf(profile.confirmPoorS, 1.8)
             val bOutRes = updateConfirm(
                 canLeaveBoundary && dm >= rMeters + minOf(hb, 10.0),
                 state.bOutCnt,
@@ -14823,42 +15521,50 @@ class YaadGeofenceService : Service(), LocationListener {
                 state.preCancelT0 = 0.0
             }
 
-            // Track conservative inside anchor for Exit mode without any dependency on central 10% zone
+            // Track conservative inside anchor for Exit mode relative to the 10% central zone
             if (matchExit && state.pos == "IN" && state.exitPhase == "NONE") {
                 if (!state.anchor.isFinite()) {
                     state.anchor = dm
-                } else if (acc <= 35.0 && dm < effectiveExitWarn - minOf(hb, 12.0)) {
+                } else if (acc <= 35.0 && dm <= effectiveExitWarn) {
                     state.anchor = minOf(state.anchor, dm)
                 } else if (acc <= 35.0 && !state.isStationary && dm < state.anchor) {
                     state.anchor = dm
                 }
             }
 
-            // 6. Hybrid Exit: EXIT_START at (dm >= 0.50 * R) OR (20s outward TTC, max 500m, dm >= 0.25 * R)
+            // 6. Exit: EXIT_START begins outside the 10% central zone (dm > effectiveExitWarn = rc)
             if (
                 matchExit &&
                 state.pos == "IN" &&
                 state.exitArmed &&
                 state.exitPhase == "NONE" &&
                 t >= state.blockUntil &&
-                dm >= effectiveExitWarn
+                maxOf(dm, d) > effectiveExitWarn
             ) {
-                val outwardDispThresh = maxOf(12.0, minOf(35.0, 0.04 * rMeters), 1.2 * acc)
-                val evalDistForDisp = if (profile.isSlowOrStill && !exitStartedFromInterior && acc > 20.0) state.ema else dm
+                val hasFreshDop = state.lastDopT.isFinite() &&
+                    state.dopHist.isNotEmpty() &&
+                    (sampleSec - state.lastDopT) <= 5.0 &&
+                    (sampleSec - state.lastDopT) >= -1.0
+                val evalDistForDisp = if (profile.isSlowOrStill && !exitStartedFromInterior && !hasFreshDop && acc > 20.0) state.ema else dm
                 val dispFromAnchor = if (state.anchor.isFinite()) {
                     evalDistForDisp - state.anchor
                 } else {
                     0.0
                 }
-                val reachedMidOrHighRing = dm >= rMeters * 0.55 &&
-                    (!state.anchor.isFinite() || (dm - state.anchor) >= maxOf(10.0, acc * 0.9))
                 val movingOk = movingEvidence(state, sampleSec, acc, dispFromAnchor, 1.0)
+                val outwardProgressOk = if (hasFreshDop) {
+                    dispFromAnchor >= maxOf(4.0, 0.4 * acc) ||
+                        effOutwardMps >= 0.6 ||
+                        (exitStartedFromInterior && maxOf(dm, d) > effectiveExitWarn)
+                } else {
+                    dispFromAnchor >= maxOf(12.0, minOf(35.0, 0.04 * rMeters), 1.2 * acc)
+                }
 
-                val exStartReqGoodS = if (exitStartedFromInterior || effSpeed >= 2.0) 1.0 else minOf(profile.confirmGoodS, 1.5)
-                val exStartReqPoorS = if (exitStartedFromInterior || effSpeed >= 2.0) 1.5 else minOf(profile.confirmPoorS, 2.5)
+                val exStartReqGoodS = if (movingOk) 0.8 else minOf(profile.confirmGoodS, 1.5)
+                val exStartReqPoorS = if (movingOk) 1.2 else minOf(profile.confirmPoorS, 2.5)
 
                 val exStartRes = updateConfirm(
-                    (dispFromAnchor >= outwardDispThresh || reachedMidOrHighRing) && movingOk,
+                    outwardProgressOk && movingOk,
                     state.exStartCnt,
                     state.exStartT0,
                     acc,
@@ -14980,6 +15686,38 @@ class YaadGeofenceService : Service(), LocationListener {
         private var sonarThread: Thread? = null
         private var sonarWakeLock: PowerManager.WakeLock? = null
 
+        fun getActiveAppTheme(context: Context): String {
+            return try {
+                val saved = context.getSharedPreferences("yaad_ui_prefs", Context.MODE_PRIVATE)
+                    .getString("active_theme", "")
+                    ?.trim()
+                    ?: ""
+                if (saved.isNotEmpty() && saved != "geofence-radar" && saved != "geofence-sub10m") {
+                    saved
+                } else {
+                    "dark-gold"
+                }
+            } catch (e: Exception) {
+                "dark-gold"
+            }
+        }
+
+        fun getThemeNotificationAccentColor(context: Context): Int {
+            return when (getActiveAppTheme(context)) {
+                "monoline_carbon" -> 0xFF080A0F.toInt()
+                "dark-slate" -> 0xFF0F172A.toInt()
+                "system" -> {
+                    val nightMode = context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK
+                    if (nightMode == android.content.res.Configuration.UI_MODE_NIGHT_YES) 0xFF18181B.toInt() else 0xFFD97706.toInt()
+                }
+                "light-clean" -> 0xFF4F46E5.toInt()
+                "jade_warm_light" -> 0xFF168779.toInt()
+                "midnight_blue_silver" -> 0xFF202B3A.toInt()
+                "sketch-contrast" -> 0xFFEC4899.toInt()
+                else -> 0xFFFF8C00.toInt()
+            }
+        }
+
         fun isGeofenceAudioMuted(): Boolean = geofenceAudioMuted
 
         fun pauseSonarForPhoneCall(context: Context) {
@@ -15039,7 +15777,7 @@ class YaadGeofenceService : Service(), LocationListener {
                         put("bearingDeg", activeGeofenceBearingDeg.toDouble())
                         put("sonarMode", activeGeofenceSonarMode)
                         put("language", if (activeGeofenceIsEn) "en" else "fa")
-                        put("theme", if (activeGeofenceEventType == "arrived_under_10m") "geofence-sub10m" else "geofence-radar")
+                        put("theme", getActiveAppTheme(appCtx))
                         put("visualOnlyBanner", isVisualOnly)
                         put("visualOnly", isVisualOnly)
                         put("visualBannerText", activeGeofenceCustomMessage)
@@ -16016,6 +16754,17 @@ class YaadGeofenceService : Service(), LocationListener {
     }
 
     class JsBridge(private val appContext: Context) {
+        @android.webkit.JavascriptInterface
+        fun setAppTheme(themeName: String) {
+            try {
+                appContext.getSharedPreferences("yaad_ui_prefs", Context.MODE_PRIVATE)
+                    .edit()
+                    .putString("active_theme", themeName.trim())
+                    .apply()
+            } catch (e: Exception) {
+            }
+        }
+
         @android.webkit.JavascriptInterface
         fun syncGeofences(payloadJson: String) {
             updateConfigAndSyncService(appContext, payloadJson)

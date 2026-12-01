@@ -1,5 +1,6 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { AppTheme } from '../types';
+import { getAlertThemePalette } from '../utils/alertThemePalette';
 import { toPersianDigits } from '../utils/jalali';
 
 export interface PolarTrajectoryPoint {
@@ -72,7 +73,8 @@ export const LivePolarRadar: React.FC<LivePolarRadarProps> = ({
   language = 'fa',
   theme,
 }) => {
-  const isMonolineCarbon = theme === 'monoline_carbon';
+  const palette = getAlertThemePalette(theme);
+  const isMonolineCarbon = palette.isMonoline;
   const radarUid = useId().replace(/:/g, '');
   const [internalPingBeat, setInternalPingBeat] = useState<number>(0);
 
@@ -330,7 +332,11 @@ export const LivePolarRadar: React.FC<LivePolarRadarProps> = ({
     };
   }, [cx, cy, outerR]);
 
-  const trailColor = isMonolineCarbon ? '#F1F5F9' : mode === 'exit' ? '#38BDF8' : '#FBBF24';
+  const trailColor = isMonolineCarbon
+    ? '#F1F5F9'
+    : mode === 'exit'
+    ? palette.radarExitTrail
+    : palette.radarEnterTrail;
   const pulseDurationSec = is5Hz ? 0.22 : 1.35;
 
   const monolineSweepPath = useMemo(() => {
@@ -354,7 +360,7 @@ export const LivePolarRadar: React.FC<LivePolarRadarProps> = ({
           viewBox={`0 0 ${svgW} ${svgH}`}
           className="w-full h-auto overflow-visible"
           aria-label={locationTitle}
-          data-monoline-exempt={isMonolineCarbon ? 'true' : undefined}
+          data-monoline-exempt="true"
         >
           {isMonolineCarbon ? (
             <>
@@ -686,12 +692,12 @@ export const LivePolarRadar: React.FC<LivePolarRadarProps> = ({
             </>
           ) : (
             <>
-              {/* Dark Radar Interior Fill directly inside the Green Boundary Circle */}
+              {/* Radar Interior Fill directly inside the Boundary Circle */}
               <circle
                 cx={cx}
                 cy={cy}
                 r={outerR}
-                fill="#020806"
+                fill={palette.radarBg}
               />
 
               {/* Subtle Polar Range Guide Rings & Crosshairs */}
@@ -700,7 +706,7 @@ export const LivePolarRadar: React.FC<LivePolarRadarProps> = ({
                 cy={cy}
                 r={Math.round((outerR + centerR) * 0.52)}
                 fill="none"
-                stroke="rgba(16, 185, 129, 0.14)"
+                stroke={palette.radarGuideStroke}
                 strokeWidth="1"
                 strokeDasharray="3 5"
               />
@@ -709,39 +715,44 @@ export const LivePolarRadar: React.FC<LivePolarRadarProps> = ({
                 y1={cy - outerR}
                 x2={cx}
                 y2={cy + outerR}
-                stroke="rgba(16, 185, 129, 0.1)"
+                stroke={palette.radarCrosshairStroke}
                 strokeWidth="1"
               />
               <line
                 x1={cx - outerR}
-                y1={cy}
                 x2={cx + outerR}
+                y1={cy}
                 y2={cy}
-                stroke="rgba(16, 185, 129, 0.1)"
+                stroke={palette.radarCrosshairStroke}
                 strokeWidth="1"
               />
 
-              {/* 1. North Indicator ('N' + Red Triangle ▲ directly above the green boundary circle) */}
+              {/* 1. North Indicator ('N' + Triangle ▲ directly above the boundary circle) */}
               <g transform={`translate(${cx}, ${cy - outerR - 20})`}>
                 <text
                   x="0"
                   y="0"
                   textAnchor="middle"
-                  fill="#EF4444"
+                  fill={palette.radarNorthColor}
                   fontSize="13"
                   fontWeight="900"
                   fontFamily="sans-serif"
                 >
                   N
                 </text>
-                <polygon points="0,3 -8,17 8,17" fill="#EF4444" stroke="#B91C1C" strokeWidth="0.9" />
+                <polygon
+                  points="0,3 -8,17 8,17"
+                  fill={palette.radarNorthColor}
+                  stroke={palette.radarNorthStroke}
+                  strokeWidth="0.9"
+                />
               </g>
 
-              {/* 2. Outer Green Geofence Boundary Circle with Arc Gap for Radius Label */}
+              {/* 2. Outer Geofence Boundary Circle with Arc Gap for Radius Label */}
               <path
                 d={boundaryArcPath}
                 fill="none"
-                stroke="#22C55E"
+                stroke={palette.radarBoundaryStroke}
                 strokeWidth="2.8"
                 strokeLinecap="round"
               />
@@ -756,7 +767,7 @@ export const LivePolarRadar: React.FC<LivePolarRadarProps> = ({
                   x="0"
                   y="4"
                   textAnchor="middle"
-                  fill="#4ADE80"
+                  fill={palette.radarRadiusText}
                   fontSize="12.5"
                   fontWeight="900"
                   fontFamily="monospace, sans-serif"
@@ -765,20 +776,20 @@ export const LivePolarRadar: React.FC<LivePolarRadarProps> = ({
                 </text>
               </g>
 
-              {/* 3. Central 5% Target Zone (Filled Teal/Cyan Circle with Bright Green Border + Target Name) */}
+              {/* 3. Central Target Zone Circle + Target Name */}
               <circle
                 cx={cx}
                 cy={cy}
                 r={centerR}
-                fill="rgba(20, 184, 166, 0.82)"
-                stroke="#22C55E"
+                fill={palette.radarCenterFill}
+                stroke={palette.radarCenterStroke}
                 strokeWidth="2.8"
               />
               <text
                 x={cx}
                 y={cy - centerR - 7}
                 textAnchor="middle"
-                fill="#C084FC"
+                fill={palette.radarTargetTitle}
                 fontSize="11.5"
                 fontWeight="800"
               >
@@ -839,7 +850,7 @@ export const LivePolarRadar: React.FC<LivePolarRadarProps> = ({
                       cy="0"
                       r="14"
                       fill="none"
-                      stroke="#FF8C00"
+                      stroke={palette.radarPinAccent}
                       strokeWidth="1.8"
                       opacity="0.8"
                     >
@@ -865,7 +876,7 @@ export const LivePolarRadar: React.FC<LivePolarRadarProps> = ({
                       cy="0"
                       r="18"
                       fill="none"
-                      stroke="#FDBA74"
+                      stroke={palette.radarWaveSecondary}
                       strokeWidth="1.3"
                       strokeDasharray="3 4"
                       opacity="0.7"
@@ -893,14 +904,14 @@ export const LivePolarRadar: React.FC<LivePolarRadarProps> = ({
                     />
                   )}
                   <g transform="translate(-16, -16) scale(0.03125)">
-                    {/* Dark interior backdrop so clock hands remain ultra-crisp over any line/circle */}
+                    {/* Interior backdrop so clock hands remain ultra-crisp over any line/circle */}
                     <path
-                      fill="#041512"
+                      fill={palette.radarPinBg}
                       d="M 512 95 C 675 95, 812 225, 812 393.2 C 812 555, 662 752, 512 910 C 362 752, 212 555, 212 393.2 C 212 225, 349 95, 512 95 Z"
                     />
-                    {/* Outer Teardrop Location Pin (Official YAAD #FF8C00) */}
+                    {/* Outer Teardrop Location Pin */}
                     <path
-                      fill="#FF8C00"
+                      fill={palette.radarPinAccent}
                       fillRule="evenodd"
                       d="M 512 51.2
                          C 700.9 51.2, 854 204.3, 854 393.2
@@ -914,11 +925,11 @@ export const LivePolarRadar: React.FC<LivePolarRadarProps> = ({
                          C 636.0 722.0, 770 538.0, 770 393.2
                          C 770 250.7, 654.5 135.2, 512 135.2 Z"
                     />
-                    {/* Integrated Clock Hands (Official YAAD #FF8C00) */}
+                    {/* Integrated Clock Hands */}
                     <path
                       d="M 512 237 L 512 393.2 L 625 458.5"
                       fill="none"
-                      stroke="#FF8C00"
+                      stroke={palette.radarPinAccent}
                       strokeWidth="72"
                       strokeLinecap="round"
                       strokeLinejoin="round"

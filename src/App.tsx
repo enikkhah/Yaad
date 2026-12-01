@@ -1009,11 +1009,18 @@ export default function App() {
       }
 
       try {
-        (window as unknown as {
+        const winBridges = window as unknown as {
           YaadSystemBarsBridge?: {
             setSystemBars?: (statusHex: string, navHex: string, lightIcons: boolean) => void;
+            setAppTheme?: (themeName: string) => void;
           };
-        }).YaadSystemBarsBridge?.setSystemBars?.(
+          YaadGeofenceBridge?: {
+            setAppTheme?: (themeName: string) => void;
+          };
+        };
+        winBridges.YaadSystemBarsBridge?.setAppTheme?.(settings.theme);
+        winBridges.YaadGeofenceBridge?.setAppTheme?.(settings.theme);
+        winBridges.YaadSystemBarsBridge?.setSystemBars?.(
           barPalette.status,
           barPalette.nav,
           barPalette.lightIcons

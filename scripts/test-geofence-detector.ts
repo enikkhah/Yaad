@@ -222,6 +222,70 @@ function makeEnterLocation(id: string, radius: number): SavedLocation {
   }
 }
 
+// 3b. EXIT 10% central zone rule: R = 1000m (rc = 100m)
+// Silent inside <= 100m (stationary noise + Doppler=0), triggers EXIT_START promptly outside 100m (before 200m)
+{
+  resetGeofenceProximityState();
+  const loc = makeExitLocation('exit_10pct_zone', 1000);
+  const t0 = 1_700_150_000_000;
+
+  // Phase A: stationary inside central 10% zone (~90m <= 100m) with correlated noise & Doppler=0
+  for (let s = 0; s <= 15; s += 1) {
+    const noisy = 90 + (s % 3) * 3; // <= 96m (< 100m)
+    const pt = pointAtDistanceNorth(noisy);
+    const nowMs = t0 + s * 1000;
+    const alerts = evaluateAllActiveGeofenceScenarios(
+      {
+        latitude: pt.latitude,
+        longitude: pt.longitude,
+        accuracy: 10,
+        speed: 0,
+        timestamp: nowMs,
+      },
+      [],
+      [loc],
+      'en',
+      undefined,
+      nowMs
+    );
+    assert.equal(
+      alerts.filter((a) => a.scenarioPhase === 'exit_moving_out' || a.scenarioPhase === 'exit_border_5hz').length,
+      0,
+      `Must stay silent inside 10% central zone (<=100m) at dist=${noisy}m`
+    );
+  }
+
+  // Phase B: walk outward at 1.4 m/s starting from 95m; must trigger EXIT_START right outside 100m and before 200m
+  let firstExitStartDist = Number.POSITIVE_INFINITY;
+  for (let s = 16; s <= 90; s += 1) {
+    const dist = 95 + (s - 15) * 1.4;
+    const pt = pointAtDistanceNorth(dist);
+    const nowMs = t0 + s * 1000;
+    const alerts = evaluateAllActiveGeofenceScenarios(
+      {
+        latitude: pt.latitude,
+        longitude: pt.longitude,
+        accuracy: 10,
+        speed: 1.4,
+        timestamp: nowMs,
+      },
+      [],
+      [loc],
+      'en',
+      undefined,
+      nowMs
+    );
+    if (alerts.some((a) => a.scenarioPhase === 'exit_moving_out')) {
+      firstExitStartDist = Math.min(firstExitStartDist, dist);
+    }
+  }
+  assert.ok(
+    firstExitStartDist > 100 && firstExitStartDist < 200,
+    `Expected EXIT_START promptly outside 10% central zone (100m..200m for R=1000m), got ${firstExitStartDist.toFixed(1)}m`
+  );
+  console.log(`[PASS] EXIT 10% central zone (R=1000m, rc=100m) triggered promptly at ${firstExitStartDist.toFixed(1)}m`);
+}
+
 // 4. ENTER reach threshold R - 2*min(hb, 10)
 {
   resetGeofenceProximityState();
@@ -293,6 +357,8 @@ function makeEnterLocation(id: string, radius: number): SavedLocation {
     'val leaveMovingOk = movingEvidence(state, sampleSec, acc, dispForLeave, 0.8)',
     'val reachRadius = rMeters - 2.0 * minOf(hb, 10.0)',
     'val movingOk = movingEvidence(state, sampleSec, acc, dispFromAnchor, 1.0)',
+    'private const val EXIT_WARN_FRAC = 0.10',
+    'val exitWarn = rc',
   ];
   for (const snippet of requiredSnippets) {
     assert.ok(patchSrc.includes(snippet), `Missing Kotlin snippet in patch-capacitor-notifications.mjs: ${snippet}`);

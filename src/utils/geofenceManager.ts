@@ -1614,20 +1614,16 @@ function evaluateSingleItemScenario(params: {
 
   // =========================================================================
   // SCENARIO 2: EXIT ONLY ('exit')
-  // Hybrid Combined:
+  // 10% Central Zone Trigger:
   // 1. Arms whenever user is inside boundary (d <= R).
-  // 2. Combined trigger: starting at 50% of radius (d >= 0.50 * R) OR 20-second outward TTC
-  //    (d >= max(0.25 * R, R - min(500m, outwardSpeed * 20s))), starts `exit_moving_out`
-  //    in 1.0-1.5s once outward displacement/movement confirms real exit.
+  // 2. Starts `exit_moving_out` immediately outside the 10% central zone (`d > rc`)
+  //    once real outward movement/displacement is evidenced (no 50% R stall).
   // 3. Upon crossing outside boundary (d >= R + min(hb, 10)) while armed/active:
   //    - Plays 5 Hz Exit sonar for 10s (`exit_border_5hz`), then 10s visual banner.
   // =========================================================================
-  const exitWarnMeters = safeRadius * 0.50;
+  const exitWarnMeters = centerZoneMeters;
   const outwardMps = speedAndEma.outwardMovingSpeedMps;
-  const preExitLeadMeters = outwardMps >= 1.2 ? Math.min(500, Math.round(outwardMps * 20)) : 0;
-  const ttcExitWarnMeters =
-    preExitLeadMeters >= 20 ? Math.max(safeRadius * 0.25, safeRadius - preExitLeadMeters) : exitWarnMeters;
-  const effectiveExitWarnMeters = Math.min(exitWarnMeters, ttcExitWarnMeters);
+  const effectiveExitWarnMeters = exitWarnMeters;
   const safeAcc = Math.max(5, Math.min(100, accuracy || 15));
   const exitConfirmMs = safeAcc > 28 ? speedAndEma.profile.confirmPoorMs : speedAndEma.profile.confirmGoodMs;
 
@@ -1692,7 +1688,7 @@ function evaluateSingleItemScenario(params: {
   if (distance <= safeRadius && st.bothDirectionLock !== 'outward' && st.border5HzStartMs === 0) {
     if (!Number.isFinite(st.minDistanceReachedInside)) {
       st.minDistanceReachedInside = distance;
-    } else if (safeAcc <= 35 && distance < effectiveExitWarnMeters - Math.min(fuzzyHysteresisMeters, 12) && distance < st.minDistanceReachedInside) {
+    } else if (safeAcc <= 35 && distance < effectiveExitWarnMeters && distance < st.minDistanceReachedInside) {
       st.minDistanceReachedInside = distance;
     } else if (safeAcc <= 35 && !st.isStationaryMode && distance < st.minDistanceReachedInside) {
       st.minDistanceReachedInside = distance;
@@ -1702,10 +1698,10 @@ function evaluateSingleItemScenario(params: {
   const exitCrossMargin = Math.min(fuzzyHysteresisMeters, 10);
   const exitStartedFromInterior =
     Number.isFinite(st.minDistanceReachedInside) &&
-    st.minDistanceReachedInside < Math.max(effectiveExitWarnMeters - Math.min(fuzzyHysteresisMeters, 12), safeRadius * 0.25);
+    st.minDistanceReachedInside <= effectiveExitWarnMeters + Math.min(fuzzyHysteresisMeters, 8);
   const movedOutwardEnough =
     Number.isFinite(st.minDistanceReachedInside) &&
-    rawDistance - st.minDistanceReachedInside >= Math.max(12, Math.round(1.1 * safeAcc));
+    rawDistance - st.minDistanceReachedInside >= Math.max(10, Math.round(0.9 * safeAcc));
   const dispForLeave = Number.isFinite(st.minDistanceReachedInside)
     ? distance - st.minDistanceReachedInside
     : 0;
@@ -1733,8 +1729,8 @@ function evaluateSingleItemScenario(params: {
   }
 
   const crossConfirmMs =
-    exitStartedFromInterior || movedOutwardEnough || st.bothDirectionLock === 'outward'
-      ? Math.min(exitConfirmMs, safeAcc > 28 ? 1500 : 1000)
+    exitStartedFromInterior || movedOutwardEnough || leaveMovingOk || st.bothDirectionLock === 'outward'
+      ? (safeAcc > 28 ? 1200 : 800)
       : exitConfirmMs;
   const confirmedBoundaryCrossed =
     st.border5HzStartMs > 0 ||
@@ -1862,7 +1858,7 @@ function evaluateSingleItemScenario(params: {
     return null;
   }
 
-  // 2B. Outer 50% / 20s-TTC warning zone (keep active across the 1s boundary-cross confirmation gap):
+  // 2B. Outside 10% central zone warning (keep active across boundary-cross confirmation):
   if ((distance <= safeRadius || st.bothDirectionLock === 'outward') && st.border5HzStartMs === 0) {
     st.wasInsideForExit = true;
     st.armedForExit = true;
@@ -1909,11 +1905,11 @@ function evaluateSingleItemScenario(params: {
 }
 
 /**
- * Hybrid Exit Guard (50% radius OR 20s outward TTC) & Speed-Adaptive Indoor/Stationary Anti-Drift Filter:
- * - Central 10% zone (`centerZoneMeters`) is intentionally EXCLUDED from all Exit decisions.
- * - Starts Exit warning when (d >= 0.50 * R) OR (outward TTC <= 20s, max 500m lookahead, d >= 0.25 * R),
- *   once outward displacement & movement confirm real exiting.
- * - Cancels cleanly with speed-adaptive cooldown only when turning back inside cleanly.
+ * Exit Guard anchored to the 10% central zone (`centerZoneMeters`) & Anti-Drift Filter:
+ * - Only inside the 10% central zone (`d <= centerZoneMeters`) is silent by distance.
+ * - As soon as the user moves outside the 10% central zone (`d > centerZoneMeters`),
+ *   triggers `EXIT_START` promptly once real outward movement is confirmed by Doppler or displacement.
+ * - Stationary correlated-noise drift with Doppler = 0 remains strictly suppressed.
  */
 export function evaluateExitFivePercentAndGpsJitterGuard(params: {
   st: ItemScenarioRuntimeState;
@@ -1940,6 +1936,7 @@ export function evaluateExitFivePercentAndGpsJitterGuard(params: {
     rawDistance,
     smoothedDistance,
     safeRadius,
+    centerZoneMeters,
     accuracy,
     now,
     sampleClockMs,
@@ -1955,7 +1952,7 @@ export function evaluateExitFivePercentAndGpsJitterGuard(params: {
   const evalClockMs = typeof sampleClockMs === 'number' && Number.isFinite(sampleClockMs) ? sampleClockMs : now;
 
   const safeAcc = Math.max(5, Math.min(100, accuracy || 15));
-  const baseExitWarnMeters = safeRadius * 0.50;
+  const baseExitWarnMeters = Math.max(20, centerZoneMeters);
   const exitWarnMeters =
     effectiveExitWarnMeters && effectiveExitWarnMeters > 0
       ? Math.min(baseExitWarnMeters, effectiveExitWarnMeters)
@@ -1997,7 +1994,7 @@ export function evaluateExitFivePercentAndGpsJitterGuard(params: {
         : exitWarnMeters;
     const backThresh = Math.max(25, 2.0 * safeAcc, 0.05 * safeRadius);
     const dropFromMax = st.emaMaxMeters - emaDistance;
-    const tbCond = smoothedDistance < latchedRef - Math.min(hb, 15) || dropFromMax >= backThresh;
+    const tbCond = smoothedDistance < latchedRef - Math.min(hb, 12) || dropFromMax >= backThresh;
 
     if (tbCond) {
       if (isNewSampleTick) {
@@ -2025,35 +2022,45 @@ export function evaluateExitFivePercentAndGpsJitterGuard(params: {
     return { suppressAlert: false };
   }
 
-  // 3. Silent interior (below both 50% R and 20s TTC threshold): never trigger exit warning here
+  // 3. Silent ONLY inside the 10% central zone (`d <= centerZoneMeters`)
   const evalOutwardDist = Math.max(smoothedDistance, rawDistance);
-  if (!isAlreadyLatchedOutward && evalOutwardDist < exitWarnMeters) {
+  if (!isAlreadyLatchedOutward && evalOutwardDist <= exitWarnMeters) {
     st.consecutiveExitOutwardSamples = 0;
     st.exitStartFirstMs = 0;
     return { suppressAlert: true };
   }
 
-  // 4. Warning zone (d >= 0.50*R OR 20s outward TTC): confirm real outward movement/displacement in 1.0-1.5s
+  // 4. Outside 10% central zone (`d > centerZoneMeters`): confirm real outward movement quickly without delay
   if (!isAlreadyLatchedOutward && smoothedDistance <= safeRadius) {
+    const hasFreshDop =
+      Number.isFinite(st.lastDopT) &&
+      st.dopHist.length > 0 &&
+      evalClockMs - st.lastDopT <= 5000 &&
+      evalClockMs - st.lastDopT >= -1000;
     const startedFromInterior =
       Number.isFinite(st.minDistanceReachedInside) &&
-      st.minDistanceReachedInside < Math.max(exitWarnMeters - Math.min(hb, 12), safeRadius * 0.25);
-    const outwardDispThresh = Math.max(12, Math.min(35, Math.round(0.04 * safeRadius)), Math.round(1.2 * safeAcc));
-    const evalDistForDisp = isSlowOrStill && !startedFromInterior && safeAcc > 20 ? emaDistance : smoothedDistance;
+      st.minDistanceReachedInside <= exitWarnMeters + Math.min(hb, 8);
+    const evalDistForDisp =
+      isSlowOrStill && !startedFromInterior && !hasFreshDop && safeAcc > 20
+        ? emaDistance
+        : smoothedDistance;
     const dispFromAnchor = Number.isFinite(st.minDistanceReachedInside)
       ? evalDistForDisp - st.minDistanceReachedInside
       : 0;
     const movingOk = movingEvidence(st, evalClockMs, safeAcc, dispFromAnchor, 1.0);
+    const outwardProgressOk = hasFreshDop
+      ? dispFromAnchor >= Math.max(4, Math.round(0.4 * safeAcc)) ||
+        outwardMovingSpeedMps >= 0.6 ||
+        (startedFromInterior && smoothedDistance > exitWarnMeters)
+      : dispFromAnchor >= Math.max(12, Math.min(35, Math.round(0.04 * safeRadius)), Math.round(1.2 * safeAcc));
 
-    const startConfirmMs =
-      startedFromInterior || dispFromAnchor >= outwardDispThresh || outwardMovingSpeedMps >= 2.0
-        ? Math.min(reqConfirmMs, safeAcc > 28 ? 1500 : 1000)
-        : reqConfirmMs;
+    const startConfirmMs = movingOk
+      ? safeAcc > 28
+        ? 1200
+        : 800
+      : reqConfirmMs;
 
-    const pastExitRing = rawDistance >= baseExitWarnMeters && (dispFromAnchor >= outwardDispThresh || rawDistance >= safeRadius * 0.55 || outwardMovingSpeedMps >= 0.7 || params.trend === 'outward');
-    const pastTtcPreExit = outwardMovingSpeedMps >= 1.2 && rawDistance >= exitWarnMeters && (dispFromAnchor >= outwardDispThresh || startedFromInterior || params.trend === 'outward');
-
-    if ((pastExitRing || pastTtcPreExit) && movingOk) {
+    if (outwardProgressOk && movingOk) {
       if (isNewSampleTick) {
         if (st.consecutiveExitOutwardSamples === 0) {
           st.exitStartFirstMs = now;
@@ -2552,6 +2559,7 @@ export function getAdaptivePollingInterval(
 ): number {
   let minMarginMeters = Number.POSITIVE_INFINITY;
   let hasAny = false;
+  let hasArmedInsideExit = false;
   let maxObservedRuntimeSpeed = 0;
 
   for (const st of scenarioRuntimeMap.values()) {
@@ -2565,8 +2573,11 @@ export function getAdaptivePollingInterval(
     const r = Math.max(20, rawRadius || 200);
     const mode = triggerOn === 'exit' ? 'exit' : triggerOn === 'both' ? 'both' : 'enter';
     const rc = computeFivePercentZoneMeters(r);
-    const exitWarn = r * 0.50;
+    const exitWarn = rc;
     let margin = Math.abs(d - r);
+    if ((mode === 'exit' || mode === 'both') && d <= r) {
+      hasArmedInsideExit = true;
+    }
     if (mode === 'exit') {
       margin = Math.min(Math.abs(d - exitWarn), Math.abs(d - r));
     } else if (mode === 'enter') {
@@ -2616,7 +2627,7 @@ export function getAdaptivePollingInterval(
   const effSpeedMps = Math.max(rawPosSpeed, maxObservedRuntimeSpeed);
   const ttcSec = minMarginMeters / Math.max(effSpeedMps, 1.0);
 
-  if (minMarginMeters <= 120 || ttcSec <= 75) {
+  if (hasArmedInsideExit || minMarginMeters <= 120 || ttcSec <= 75) {
     return 1000;
   }
   if (minMarginMeters <= 350 || ttcSec <= 110) {
