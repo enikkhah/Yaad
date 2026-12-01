@@ -14093,6 +14093,7 @@ class YaadGeofenceService : Service(), LocationListener {
             var tbCnt: Int = 0,
             var tbT0: Double = 0.0,
             val spdHist: MutableList<Double> = ArrayList(),
+            val dopHist: MutableList<Double> = ArrayList(),
             val inwardRateHist: MutableList<Double> = ArrayList(),
             val outwardRateHist: MutableList<Double> = ArrayList(),
             var latchedPreEnterRadiusM: Double = 0.0,
@@ -14103,6 +14104,7 @@ class YaadGeofenceService : Service(), LocationListener {
             var lastSpdD: Double = Double.NaN,
             var lastSpdT: Double = Double.NaN,
             var lastSpdAcc: Double = Double.NaN,
+            var lastDopT: Double = Double.NaN,
             var stillSinceS: Double = Double.NaN,
             var isStationary: Boolean = false,
             var lastEffSpeed: Double = 0.0
@@ -14150,6 +14152,25 @@ class YaadGeofenceService : Service(), LocationListener {
                     isSlowOrStill = true
                 )
             }
+        }
+
+        private fun movingEvidence(
+            state: ZoneFenceState,
+            t: Double,
+            acc: Double,
+            disp: Double,
+            minDopMps: Double = 1.0
+        ): Boolean {
+            val hasFreshDop = state.lastDopT.isFinite() &&
+                state.dopHist.isNotEmpty() &&
+                (t - state.lastDopT) <= 5.0 &&
+                (t - state.lastDopT) >= -1.0
+            if (hasFreshDop) {
+                val sortedDop = state.dopHist.sorted()
+                val medianDop = sortedDop[sortedDop.size / 2]
+                return medianDop >= minDopMps
+            }
+            return disp >= maxOf(30.0, 3.0 * acc)
         }
 
         private fun updateConfirm(
@@ -14234,6 +14255,16 @@ class YaadGeofenceService : Service(), LocationListener {
                         if (v.isFinite()) st.spdHist.add(v)
                     }
                 }
+                val dopArr = obj.optJSONArray("dop_hist")
+                if (dopArr != null) {
+                    for (idx in 0 until dopArr.length()) {
+                        val v = dopArr.optDouble(idx, Double.NaN)
+                        if (v.isFinite()) st.dopHist.add(v)
+                    }
+                    while (st.dopHist.size > MEDIAN_N) {
+                        st.dopHist.removeAt(0)
+                    }
+                }
                 val inwardArr = obj.optJSONArray("inward_rate_hist")
                 if (inwardArr != null) {
                     for (idx in 0 until inwardArr.length()) {
@@ -14256,6 +14287,7 @@ class YaadGeofenceService : Service(), LocationListener {
                 st.lastSpdD = if (obj.isNull("last_spd_d")) Double.NaN else obj.optDouble("last_spd_d", Double.NaN)
                 st.lastSpdT = if (obj.isNull("last_spd_t")) Double.NaN else obj.optDouble("last_spd_t", Double.NaN)
                 st.lastSpdAcc = if (obj.isNull("last_spd_acc")) Double.NaN else obj.optDouble("last_spd_acc", Double.NaN)
+                st.lastDopT = if (obj.isNull("last_dop_t")) Double.NaN else obj.optDouble("last_dop_t", Double.NaN)
                 st.stillSinceS = if (obj.isNull("still_since_s")) Double.NaN else obj.optDouble("still_since_s", Double.NaN)
                 st.isStationary = obj.optBoolean("is_stationary", false)
                 st.lastEffSpeed = obj.optDouble("last_eff_speed", 0.0)
@@ -14313,6 +14345,11 @@ class YaadGeofenceService : Service(), LocationListener {
                     if (v.isFinite()) spdArr.put(v)
                 }
                 obj.put("spd_hist", spdArr)
+                val dopArr = JSONArray()
+                for (v in st.dopHist) {
+                    if (v.isFinite()) dopArr.put(v)
+                }
+                obj.put("dop_hist", dopArr)
                 val inwardArr = JSONArray()
                 for (v in st.inwardRateHist) {
                     if (v.isFinite()) inwardArr.put(v)
@@ -14331,6 +14368,7 @@ class YaadGeofenceService : Service(), LocationListener {
                 putOptFiniteDouble(obj, "last_spd_d", st.lastSpdD)
                 putOptFiniteDouble(obj, "last_spd_t", st.lastSpdT)
                 putOptFiniteDouble(obj, "last_spd_acc", st.lastSpdAcc)
+                putOptFiniteDouble(obj, "last_dop_t", st.lastDopT)
                 putOptFiniteDouble(obj, "still_since_s", st.stillSinceS)
                 obj.put("is_stationary", st.isStationary)
                 putOptFiniteDouble(obj, "last_eff_speed", st.lastEffSpeed)
@@ -14374,8 +14412,18 @@ class YaadGeofenceService : Service(), LocationListener {
 
             // 0. Speed estimation (GPS Doppler speed with |Δd|/Δt fallback) + signed inward/outward rates
             var candSpeed = Double.NaN
-            if (hasGpsSpeed && acc <= 55.0) {
-                candSpeed = gpsSpeedMps.coerceIn(0.0, 65.0)
+            var isDopplerSpeed = false
+            if (hasGpsSpeed && gpsSpeedMps.isFinite() && gpsSpeedMps >= 0.0 && acc <= 55.0) {
+                val dopVal = gpsSpeedMps.coerceIn(0.0, 65.0)
+                candSpeed = dopVal
+                isDopplerSpeed = true
+                state.dopHist.add(dopVal)
+                while (state.dopHist.size > MEDIAN_N) {
+                    state.dopHist.removeAt(0)
+                }
+                if (!state.lastDopT.isFinite() || sampleSec >= state.lastDopT) {
+                    state.lastDopT = sampleSec
+                }
             } else if (state.lastSpdT.isFinite() && (sampleSec - state.lastSpdT) >= 0.4 && acc <= 55.0 && state.lastSpdAcc <= 55.0) {
                 val v = kotlin.math.abs(d - state.lastSpdD) / (sampleSec - state.lastSpdT)
                 if (v <= 60.0) {
@@ -14392,12 +14440,15 @@ class YaadGeofenceService : Service(), LocationListener {
                 while (state.spdHist.size > MEDIAN_N) {
                     state.spdHist.removeAt(0)
                 }
+                val stationaryClearThresh = if (isDopplerSpeed) 0.85 else 1.5
                 if (candSpeed <= STILL_SPEED) {
                     if (!state.stillSinceS.isFinite()) {
                         state.stillSinceS = sampleSec
                     }
-                    state.isStationary = (sampleSec - state.stillSinceS) >= STILL_AFTER_S
-                } else if (candSpeed > 0.85) {
+                    if ((sampleSec - state.stillSinceS) >= STILL_AFTER_S) {
+                        state.isStationary = true
+                    }
+                } else if (candSpeed > stationaryClearThresh) {
                     state.stillSinceS = Double.NaN
                     state.isStationary = false
                 }
@@ -14591,12 +14642,15 @@ class YaadGeofenceService : Service(), LocationListener {
                 state.exitPhase == "ACTIVE" ||
                     (state.exitArmed && state.anchor.isFinite() && state.anchor < maxOf(effectiveExitWarn - minOf(hb, 12.0), rMeters * 0.25))
                 )
-            val canLeaveBoundary = state.pos == "IN" && (
+            val dispForLeave = if (state.anchor.isFinite()) dm - state.anchor else 0.0
+            val leaveMovingOk = movingEvidence(state, sampleSec, acc, dispForLeave, 0.8)
+            val canLeaveBoundary = state.pos == "IN" && if (matchExit) {
+                state.exitPhase == "ACTIVE" || leaveMovingOk
+            } else {
                 (t - state.lastPosChange) >= profile.minDwellS ||
-                    (matchExit && state.exitPhase == "ACTIVE") ||
                     (state.anchor.isFinite() && (dm - state.anchor) >= maxOf(12.0, 1.1 * acc)) ||
                     effOutwardMps >= 0.7
-                )
+            }
             val outReqGoodS = if (exitStartedFromInterior || effSpeed >= 2.0) minOf(profile.confirmGoodS, 1.0) else profile.confirmGoodS
             val outReqPoorS = if (exitStartedFromInterior || effSpeed >= 2.0) minOf(profile.confirmPoorS, 1.5) else profile.confirmPoorS
             val bOutRes = updateConfirm(
@@ -14611,8 +14665,9 @@ class YaadGeofenceService : Service(), LocationListener {
             state.bOutCnt = bOutRes.second.first
             state.bOutT0 = bOutRes.second.second
 
+            val reachRadius = rMeters - 2.0 * minOf(hb, 10.0)
             val boundaryReachCond = state.pos == "OUT" && (
-                dm <= rMeters || (d <= rMeters && acc <= 35.0)
+                dm <= reachRadius || (d <= reachRadius && acc <= 35.0)
                 )
             val inReqGoodS = minOf(profile.confirmGoodS, 1.0)
             val inReqPoorS = minOf(profile.confirmPoorS, 1.5)
@@ -14793,21 +14848,11 @@ class YaadGeofenceService : Service(), LocationListener {
                 val dispFromAnchor = if (state.anchor.isFinite()) {
                     evalDistForDisp - state.anchor
                 } else {
-                    rMeters * 0.50
+                    0.0
                 }
                 val reachedMidOrHighRing = dm >= rMeters * 0.55 &&
                     (!state.anchor.isFinite() || (dm - state.anchor) >= maxOf(10.0, acc * 0.9))
-                val movingOk = !profile.isSlowOrStill ||
-                    effSpeed >= 0.7 ||
-                    effOutwardMps >= 0.7 ||
-                    (exitStartedFromInterior && dispFromAnchor >= maxOf(12.0, 1.1 * acc)) ||
-                    reachedMidOrHighRing ||
-                    (!state.isStationary && dispFromAnchor >= maxOf(20.0, 1.5 * acc))
-
-                if ((dispFromAnchor >= outwardDispThresh || reachedMidOrHighRing) && movingOk) {
-                    state.isStationary = false
-                    state.stillSinceS = Double.NaN
-                }
+                val movingOk = movingEvidence(state, sampleSec, acc, dispFromAnchor, 1.0)
 
                 val exStartReqGoodS = if (exitStartedFromInterior || effSpeed >= 2.0) 1.0 else minOf(profile.confirmGoodS, 1.5)
                 val exStartReqPoorS = if (exitStartedFromInterior || effSpeed >= 2.0) 1.5 else minOf(profile.confirmPoorS, 2.5)

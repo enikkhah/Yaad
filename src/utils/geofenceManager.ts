@@ -113,9 +113,11 @@ interface ItemScenarioRuntimeState {
   emaDistanceTimeMs: number;
   emaMaxMeters: number;
   speedHistory: number[];
+  dopHist: number[];
   lastSpeedDistMeters: number;
   lastSpeedTimeMs: number;
   lastSpeedAccMeters: number;
+  lastDopT: number;
   stillSinceMs: number;
   isStationaryMode: boolean;
   effectiveSpeedMps: number;
@@ -272,9 +274,11 @@ function getOrCreateRuntimeState(key: string, nowMs: number = Date.now()): ItemS
       emaDistanceTimeMs: 0,
       emaMaxMeters: Number.NaN,
       speedHistory: [],
+      dopHist: [],
       lastSpeedDistMeters: Number.NaN,
       lastSpeedTimeMs: 0,
       lastSpeedAccMeters: 100,
+      lastDopT: Number.NaN,
       stillSinceMs: 0,
       isStationaryMode: false,
       effectiveSpeedMps: 0,
@@ -429,6 +433,26 @@ function computeSpeedTierProfile(effSpeedMps: number, isStationary: boolean): Sp
   };
 }
 
+export function movingEvidence(
+  state: { dopHist: number[]; lastDopT: number },
+  tMs: number,
+  acc: number,
+  disp: number,
+  minDopMps: number = 1.0
+): boolean {
+  const hasFreshDop =
+    Number.isFinite(state.lastDopT) &&
+    state.dopHist.length > 0 &&
+    tMs - state.lastDopT <= 5000 &&
+    tMs - state.lastDopT >= -1000;
+  if (hasFreshDop) {
+    const sortedDop = [...state.dopHist].sort((a, b) => a - b);
+    const medianDop = sortedDop[Math.floor(sortedDop.length / 2)];
+    return medianDop >= minDopMps;
+  }
+  return disp >= Math.max(30, 3 * acc);
+}
+
 function updateRuntimeSpeedAndMedianEma(
   st: ItemScenarioRuntimeState,
   rawDistance: number,
@@ -484,6 +508,17 @@ function updateRuntimeSpeedAndMedianEma(
     gpsSpeedMps >= 0 &&
     safeAcc <= 55;
 
+  if (hasValidGpsSpd) {
+    const dopVal = Math.max(0, Math.min(65, gpsSpeedMps!));
+    st.dopHist.push(dopVal);
+    if (st.dopHist.length > 3) {
+      st.dopHist.shift();
+    }
+    if (!Number.isFinite(st.lastDopT) || sampleNowMs >= st.lastDopT) {
+      st.lastDopT = sampleNowMs;
+    }
+  }
+
   let rawClosingRate = Number.NaN;
   if (
     Number.isFinite(st.lastClosingDistMeters) &&
@@ -532,10 +567,13 @@ function updateRuntimeSpeedAndMedianEma(
     if (st.speedHistory.length > 3) {
       st.speedHistory.shift();
     }
+    const stationaryClearThresh = hasValidGpsSpd ? 0.85 : 1.5;
     if (candSpeed <= 0.6) {
       if (st.stillSinceMs === 0) st.stillSinceMs = sampleNowMs;
-      st.isStationaryMode = sampleNowMs - st.stillSinceMs >= 20_000;
-    } else if (candSpeed > 0.85) {
+      if (sampleNowMs - st.stillSinceMs >= 20_000) {
+        st.isStationaryMode = true;
+      }
+    } else if (candSpeed > stationaryClearThresh) {
       st.stillSinceMs = 0;
       st.isStationaryMode = false;
     }
@@ -1409,7 +1447,9 @@ function evaluateSingleItemScenario(params: {
       st.preEnterFirstMs = 0;
     }
 
-    const insidePhysicalBoundary = distance <= safeRadius || (rawDistance <= safeRadius && safeAccEnter <= 35);
+    const reachBoundaryMeters = safeRadius - 2 * Math.min(fuzzyHysteresisMeters, 10);
+    const insidePhysicalBoundary =
+      distance <= reachBoundaryMeters || (rawDistance <= reachBoundaryMeters && safeAccEnter <= 35);
     if (!insidePhysicalBoundary && !st.enterAlertActive) {
       return null;
     }
@@ -1666,13 +1706,13 @@ function evaluateSingleItemScenario(params: {
   const movedOutwardEnough =
     Number.isFinite(st.minDistanceReachedInside) &&
     rawDistance - st.minDistanceReachedInside >= Math.max(12, Math.round(1.1 * safeAcc));
+  const dispForLeave = Number.isFinite(st.minDistanceReachedInside)
+    ? distance - st.minDistanceReachedInside
+    : 0;
+  const leaveMovingOk = movingEvidence(st, sampleClockMs, safeAcc, dispForLeave, 0.8);
   const canLeaveBoundary =
     (st.armedForExit || st.wasInsideForExit) &&
-    (now - st.lastBoundaryInMs >= speedAndEma.profile.minDwellMs ||
-      st.bothDirectionLock === 'outward' ||
-      movedOutwardEnough ||
-      outwardMps >= 0.7 ||
-      trend === 'outward');
+    (st.bothDirectionLock === 'outward' || leaveMovingOk);
 
   if (
     canLeaveBoundary &&
@@ -1807,6 +1847,7 @@ function evaluateSingleItemScenario(params: {
     trend,
     isConfirmedExitingDirection,
     now,
+    sampleClockMs,
     emaDistance: speedAndEma.emaDistance,
     effectiveSpeedMps: speedAndEma.effectiveSpeedMps,
     outwardMovingSpeedMps: outwardMps,
@@ -1884,6 +1925,7 @@ export function evaluateExitFivePercentAndGpsJitterGuard(params: {
   trend: 'inward' | 'outward' | 'stationary';
   isConfirmedExitingDirection: boolean;
   now: number;
+  sampleClockMs?: number;
   emaDistance?: number;
   effectiveSpeedMps?: number;
   outwardMovingSpeedMps?: number;
@@ -1900,6 +1942,7 @@ export function evaluateExitFivePercentAndGpsJitterGuard(params: {
     safeRadius,
     accuracy,
     now,
+    sampleClockMs,
     emaDistance = smoothedDistance,
     effectiveSpeedMps = st.effectiveSpeedMps || 0,
     outwardMovingSpeedMps = st.outwardMovingSpeedMps || 0,
@@ -1909,6 +1952,7 @@ export function evaluateExitFivePercentAndGpsJitterGuard(params: {
     cancelBlockMs,
     hysteresisMeters,
   } = params;
+  const evalClockMs = typeof sampleClockMs === 'number' && Number.isFinite(sampleClockMs) ? sampleClockMs : now;
 
   const safeAcc = Math.max(5, Math.min(100, accuracy || 15));
   const baseExitWarnMeters = safeRadius * 0.50;
@@ -1995,21 +2039,11 @@ export function evaluateExitFivePercentAndGpsJitterGuard(params: {
       Number.isFinite(st.minDistanceReachedInside) &&
       st.minDistanceReachedInside < Math.max(exitWarnMeters - Math.min(hb, 12), safeRadius * 0.25);
     const outwardDispThresh = Math.max(12, Math.min(35, Math.round(0.04 * safeRadius)), Math.round(1.2 * safeAcc));
+    const evalDistForDisp = isSlowOrStill && !startedFromInterior && safeAcc > 20 ? emaDistance : smoothedDistance;
     const dispFromAnchor = Number.isFinite(st.minDistanceReachedInside)
-      ? rawDistance - st.minDistanceReachedInside
+      ? evalDistForDisp - st.minDistanceReachedInside
       : 0;
-    const movingOk =
-      !isSlowOrStill ||
-      effectiveSpeedMps >= 0.7 ||
-      outwardMovingSpeedMps >= 0.7 ||
-      dispFromAnchor >= outwardDispThresh ||
-      params.trend === 'outward' ||
-      params.isConfirmedExitingDirection;
-
-    if ((dispFromAnchor >= outwardDispThresh || outwardMovingSpeedMps >= 1.2) && movingOk) {
-      st.isStationaryMode = false;
-      st.stillSinceMs = 0;
-    }
+    const movingOk = movingEvidence(st, evalClockMs, safeAcc, dispFromAnchor, 1.0);
 
     const startConfirmMs =
       startedFromInterior || dispFromAnchor >= outwardDispThresh || outwardMovingSpeedMps >= 2.0
@@ -2052,9 +2086,10 @@ export function evaluateAllActiveGeofenceScenarios(
   reminders: Reminder[] = [],
   locations: SavedLocation[] = [],
   language: 'fa' | 'en' = 'fa',
-  formatLocTitle?: (title: string, lang?: 'fa' | 'en') => string
+  formatLocTitle?: (title: string, lang?: 'fa' | 'en') => string,
+  nowMsOverride?: number
 ): EvaluatedGeofenceAlertItem[] {
-  const now = Date.now();
+  const now = typeof nowMsOverride === 'number' && Number.isFinite(nowMsOverride) ? nowMsOverride : Date.now();
   const isEn = language === 'en';
   const activeAlerts: EvaluatedGeofenceAlertItem[] = [];
   const accuracy = userPos.accuracy && userPos.accuracy > 0 ? userPos.accuracy : 12;
