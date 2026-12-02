@@ -1316,16 +1316,22 @@ function evaluateSingleItemScenario(params: {
   // =========================================================================
   if (triggerOn === 'enter') {
     const safeAccEnter = Math.max(5, Math.min(100, accuracy || 15));
+    const reachBoundaryMeters = safeRadius - 2 * Math.min(fuzzyHysteresisMeters, 10);
+    const enterRawAccLimit = Math.min(65, Math.max(35, Math.round(safeRadius * 0.05)));
+    const insidePhysicalBoundary =
+      distance <= reachBoundaryMeters ||
+      (rawDistance <= reachBoundaryMeters && safeAccEnter <= enterRawAccLimit);
+    const maxPreLookahead = Math.min(1000, Math.max(500, Math.round(safeRadius * 0.25)));
     const inwardMps = speedAndEma.inwardClosingSpeedMps;
     const preEntryMarginMeters =
-      inwardMps >= 1.2 ? Math.min(500, Math.round(inwardMps * 20)) : 0;
+      inwardMps >= 1.2 ? Math.min(maxPreLookahead, Math.round(inwardMps * 20)) : 0;
     const enterResetSamplesNeeded = !st.isStationaryMode && st.effectiveSpeedMps > 7.0 ? 2 : 3;
     const enterEvalDist = !st.isStationaryMode && st.effectiveSpeedMps > 7.0 ? distance : legacySmoothed;
     const inPreEntryCorridor =
       rawDistance > safeRadius &&
       preEntryMarginMeters >= 20 &&
       rawDistance <= safeRadius + preEntryMarginMeters &&
-      safeAccEnter <= 45 &&
+      safeAccEnter <= 65 &&
       trend !== 'outward';
 
     if (st.enterAlertActive && !st.wasInsideBorder && st.latchedPreEnterRadiusMeters > safeRadius) {
@@ -1333,7 +1339,7 @@ function evaluateSingleItemScenario(params: {
       if (preEntryMarginMeters >= 20) {
         st.latchedPreEnterRadiusMeters = Math.max(
           st.latchedPreEnterRadiusMeters,
-          Math.min(safeRadius + 500, safeRadius + preEntryMarginMeters)
+          Math.min(safeRadius + maxPreLookahead, safeRadius + preEntryMarginMeters)
         );
       }
       const latchedOuterLimit = st.latchedPreEnterRadiusMeters + Math.max(fuzzyHysteresisMeters, 20);
@@ -1393,6 +1399,7 @@ function evaluateSingleItemScenario(params: {
     } else if (
       !st.enterAlertActive &&
       !inPreEntryCorridor &&
+      !insidePhysicalBoundary &&
       enterEvalDist > safeRadius + antiPingPongDeadbandMeters
     ) {
       if (st.consecutiveOutsideSamples >= enterResetSamplesNeeded) {
@@ -1434,7 +1441,7 @@ function evaluateSingleItemScenario(params: {
         st.enterAlertActive = true;
         st.latchedPreEnterRadiusMeters = Math.max(
           safeRadius + 20,
-          Math.min(safeRadius + 500, safeRadius + preEntryMarginMeters)
+          Math.min(safeRadius + maxPreLookahead, safeRadius + preEntryMarginMeters)
         );
         st.preEnterConsecutive = 0;
         st.preEnterFirstMs = 0;
@@ -1447,9 +1454,6 @@ function evaluateSingleItemScenario(params: {
       st.preEnterFirstMs = 0;
     }
 
-    const reachBoundaryMeters = safeRadius - 2 * Math.min(fuzzyHysteresisMeters, 10);
-    const insidePhysicalBoundary =
-      distance <= reachBoundaryMeters || (rawDistance <= reachBoundaryMeters && safeAccEnter <= 35);
     if (!insidePhysicalBoundary && !st.enterAlertActive) {
       return null;
     }
@@ -2370,29 +2374,48 @@ export function shouldAcceptLocationUpdate(newPos: UserPosition): boolean {
     normalizedPos.longitude
   );
 
+  const hasMovingSpeed =
+    typeof newPos.speed === 'number' && Number.isFinite(newPos.speed) && newPos.speed >= 2.0;
+  const deltaSec = Math.max(
+    0.5,
+    (normalizedPos.timestamp - lastAcceptedPosition.timestamp) / 1000
+  );
+  const plausibleMovingStep =
+    jumpMeters >= 20 && jumpMeters <= Math.max(120, deltaSec * 45 + normalizedPos.accuracy);
+
   // Allow stepping out from indoor Wi-Fi into open street / vehicle without 35s-45s lockout;
   // only reject brief stationary coarse network jitter or implausible single-sample spikes.
   if (
     ageSinceLastMs < 10_000 &&
     lastAcceptedPosition.accuracy <= 30 &&
-    normalizedPos.accuracy > 55 &&
+    normalizedPos.accuracy > 75 &&
+    !hasMovingSpeed &&
+    !plausibleMovingStep &&
     jumpMeters < normalizedPos.accuracy + lastAcceptedPosition.accuracy + 25
   ) {
     return false;
   }
 
+  const plausibleHighwayJumpM = Math.max(
+    120,
+    Math.max(ageSinceLastMs / 1000, deltaSec) * 45 + normalizedPos.accuracy
+  );
   if (
     ageSinceLastMs < 8_000 &&
     lastAcceptedPosition.accuracy <= 30 &&
-    normalizedPos.accuracy > 65 &&
-    jumpMeters > 35
+    normalizedPos.accuracy > 85 &&
+    (jumpMeters > plausibleHighwayJumpM || normalizedPos.accuracy > 120)
   ) {
     return false;
   }
 
+  const maxSpeedPlausibleGapM = Math.max(
+    250,
+    Math.max(ageSinceLastMs / 1000, deltaSec) * 55 + normalizedPos.accuracy
+  );
   if (
     ageSinceLastMs < 4_000 &&
-    jumpMeters > 250 &&
+    jumpMeters > maxSpeedPlausibleGapM &&
     normalizedPos.accuracy > lastAcceptedPosition.accuracy * 1.5
   ) {
     return false;
@@ -2627,7 +2650,7 @@ export function getAdaptivePollingInterval(
   const effSpeedMps = Math.max(rawPosSpeed, maxObservedRuntimeSpeed);
   const ttcSec = minMarginMeters / Math.max(effSpeedMps, 1.0);
 
-  if (hasArmedInsideExit || minMarginMeters <= 120 || ttcSec <= 75) {
+  if (hasArmedInsideExit || minMarginMeters <= 120 || ttcSec <= 75 || (effSpeedMps >= 15 && ttcSec <= 120)) {
     return 1000;
   }
   if (minMarginMeters <= 350 || ttcSec <= 110) {

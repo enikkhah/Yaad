@@ -4,8 +4,10 @@ import path from 'node:path';
 import {
   calculateHaversineDistance,
   evaluateAllActiveGeofenceScenarios,
+  getAdaptivePollingInterval,
   movingEvidence,
   resetGeofenceProximityState,
+  shouldAcceptLocationUpdate,
 } from '../src/utils/geofenceManager';
 import { SavedLocation } from '../src/types';
 
@@ -359,6 +361,7 @@ function makeEnterLocation(id: string, radius: number): SavedLocation {
     'val movingOk = movingEvidence(state, sampleSec, acc, dispFromAnchor, 1.0)',
     'private const val EXIT_WARN_FRAC = 0.10',
     'val exitWarn = rc',
+    'val clearDeepEnter = matchEnter',
   ];
   for (const snippet of requiredSnippets) {
     assert.ok(patchSrc.includes(snippet), `Missing Kotlin snippet in patch-capacitor-notifications.mjs: ${snippet}`);
@@ -369,3 +372,100 @@ function makeEnterLocation(id: string, radius: number): SavedLocation {
   assert.ok(Math.abs(d - 200) <= 1, `Haversine distance sanity check failed: ${d}`);
   console.log('[PASS] YaadGeofenceService Kotlin zoneDetectorStep snippets verified');
 }
+
+// 6. High-speed ENTER at R = 5000m, speed ~110 km/h (~30.56 m/s) must trigger promptly near/at boundary (not delayed to ~2.5km!)
+{
+  // Case A: Doppler present (30.56 m/s), acc=15m
+  resetGeofenceProximityState();
+  const loc = makeEnterLocation('enter_highway_5km', 5000);
+  const t0 = 1_700_300_000_000;
+  let firstEnterDist = -1;
+  const speedMps = 30.56;
+  for (let s = 0; s <= 100; s += 1) {
+    const dist = 6200 - s * speedMps;
+    const pt = pointAtDistanceNorth(dist);
+    const nowMs = t0 + s * 1000;
+    const alerts = evaluateAllActiveGeofenceScenarios(
+      {
+        latitude: pt.latitude,
+        longitude: pt.longitude,
+        accuracy: 15,
+        speed: speedMps,
+        timestamp: nowMs,
+      },
+      [],
+      [loc],
+      'en',
+      undefined,
+      nowMs
+    );
+    if (alerts.some((a) => a.scenarioPhase === 'enter_approaching')) {
+      firstEnterDist = dist;
+      break;
+    }
+  }
+  assert.ok(
+    firstEnterDist >= 4900,
+    `High-speed ENTER (R=5000m, 110km/h) must trigger near/before boundary (>=4900m), got ${firstEnterDist.toFixed(1)}m`
+  );
+
+  // Case B: speed=null + acc=50m (missing Doppler & medium highway accuracy) must STILL trigger right at border (~4980m), never delayed by legacySmoothed!
+  resetGeofenceProximityState();
+  const locNoDop = makeEnterLocation('enter_highway_5km_nodop', 5000);
+  let firstBorderEnterNoDop = -1;
+  for (let s = 0; s <= 120; s += 2) {
+    const dist = 5600 - s * speedMps;
+    const pt = pointAtDistanceNorth(dist);
+    const nowMs = t0 + s * 1000;
+    const alerts = evaluateAllActiveGeofenceScenarios(
+      {
+        latitude: pt.latitude,
+        longitude: pt.longitude,
+        accuracy: 50,
+        speed: null,
+        timestamp: nowMs,
+      },
+      [],
+      [locNoDop],
+      'en',
+      undefined,
+      nowMs
+    );
+    if (alerts.some((a) => a.scenarioPhase === 'enter_approaching')) {
+      firstBorderEnterNoDop = dist;
+      break;
+    }
+  }
+  assert.ok(
+    firstBorderEnterNoDop >= 4800,
+    `Highway ENTER without Doppler & acc=50m (R=5000m) must trigger near border (>=4800m), got ${firstBorderEnterNoDop.toFixed(1)}m`
+  );
+
+  // Case C: Adaptive polling switches to 1000ms for highway speed (~30.56 m/s) at 3km before boundary (8km from center)
+  const pollPt = pointAtDistanceNorth(8000);
+  const pollMs = getAdaptivePollingInterval(
+    { latitude: pollPt.latitude, longitude: pollPt.longitude, speed: speedMps },
+    [],
+    [loc]
+  );
+  assert.equal(pollMs, 1000, `Expected 1000ms polling at 110 km/h (~98s TTC to border), got ${pollMs}ms`);
+
+  // Case D: shouldAcceptLocationUpdate must accept 110 km/h highway updates with accuracy=70m
+  const p0 = pointAtDistanceNorth(5200);
+  const p1 = pointAtDistanceNorth(5200 - 46); // ~1.5s at 30.56 m/s
+  const baseNow = Date.now();
+  assert.equal(
+    shouldAcceptLocationUpdate({ latitude: p0.latitude, longitude: p0.longitude, accuracy: 20, timestamp: baseNow }),
+    true
+  );
+  assert.equal(
+    shouldAcceptLocationUpdate({ latitude: p1.latitude, longitude: p1.longitude, accuracy: 70, timestamp: baseNow + 1500 }),
+    true,
+    'Highway fix after 1.5s (~46m) with acc=70m must NOT be rejected'
+  );
+
+  console.log(
+    `[PASS] High-speed R=5000m 110km/h ENTER triggers: withDop=${firstEnterDist.toFixed(1)}m, noDopAcc50=${firstBorderEnterNoDop.toFixed(1)}m, poll=${pollMs}ms`
+  );
+}
+

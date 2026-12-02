@@ -12971,7 +12971,7 @@ class YaadGeofenceService : Service(), LocationListener {
         hasArmedInsideExit: Boolean = false
     ) {
         val acc = if (location.hasAccuracy() && location.accuracy > 0f) location.accuracy.toDouble() else 20.0
-        val rawSpeed = if (location.hasSpeed() && acc <= 40.0) {
+        val rawSpeed = if (location.hasSpeed() && acc <= 65.0) {
             location.speed.toDouble().coerceIn(0.0, 65.0)
         } else {
             lastMaxZoneSpeedMps
@@ -12999,7 +12999,7 @@ class YaadGeofenceService : Service(), LocationListener {
         }
 
         val baseIntervalMs = when {
-            hasAnyActivePhase || hasArmedInsideExit || minMarginMeters <= 150.0 || ttcSec <= 75.0 -> 1000L
+            hasAnyActivePhase || hasArmedInsideExit || minMarginMeters <= 150.0 || ttcSec <= 75.0 || (effSpeedMps >= 15.0 && ttcSec <= 120.0) -> 1000L
             minMarginMeters <= 400.0 || ttcSec <= 110.0 -> 2000L
             minMarginMeters <= 1200.0 || ttcSec <= 180.0 -> 4000L
             else -> 10_000L
@@ -13069,10 +13069,15 @@ class YaadGeofenceService : Service(), LocationListener {
                 loc.latitude,
                 loc.longitude
             )
-            if (ageMs < 10_000L && lastAcceptedAccuracy <= 25f && acc > 55f && jumpMeters < (acc + lastAcceptedAccuracy + 25f).toInt()) {
+            val hasMovingGpsSpeed = isGps || (loc.hasSpeed() && acc <= 85f && loc.speed >= 2.0f)
+            val deltaSec = maxOf(0.5, (locTime - lastAcceptedLocationTimeMs) / 1000.0)
+            val plausibleMovingStep = jumpMeters >= 20 && jumpMeters <= maxOf(120, (deltaSec * 45.0 + acc).toInt())
+            if (ageMs < 10_000L && lastAcceptedAccuracy <= 25f && acc > 75f && !hasMovingGpsSpeed && !plausibleMovingStep && jumpMeters < (acc + lastAcceptedAccuracy + 25f).toInt()) {
                 return false
             }
-            if (ageMs < 8_000L && lastAcceptedAccuracy <= 25f && acc > 75f && jumpMeters > 45) {
+            val elapsedSec = maxOf(ageMs / 1000.0, deltaSec)
+            val plausibleMaxJumpM = maxOf(120, (elapsedSec * 45.0 + acc).toInt())
+            if (ageMs < 8_000L && lastAcceptedAccuracy <= 25f && acc > 85f && (jumpMeters > plausibleMaxJumpM || acc > 120f)) {
                 return false
             }
         }
@@ -13122,8 +13127,9 @@ class YaadGeofenceService : Service(), LocationListener {
             } catch (e: Exception) {
             }
 
-            // Prefer satellite GPS_PROVIDER for 6s; switch immediately to newer fused (<=40m) when GPS stalls indoors
-            val gpsFresh = gpsLoc != null && (now - gpsLoc.time <= 6_000L)
+            // Prefer satellite GPS_PROVIDER dynamically across the active polling window; switch to newer fused (<=40m) if GPS stalls
+            val gpsFreshWindowMs = maxOf(6_000L, currentGpsIntervalMs + 2_000L)
+            val gpsFresh = gpsLoc != null && (now - gpsLoc.time <= gpsFreshWindowMs)
             val fusedNewerAndGood = fusedLoc != null &&
                 fusedLoc.accuracy <= 40f &&
                 (gpsLoc == null || fusedLoc.time > gpsLoc.time + 3_000L)
@@ -13132,14 +13138,19 @@ class YaadGeofenceService : Service(), LocationListener {
             } else if (fusedNewerAndGood) {
                 fusedLoc
             } else if (gpsLoc != null && netLoc != null) {
-                if (gpsLoc.time >= netLoc.time - 8_000L && gpsLoc.accuracy <= netLoc.accuracy + 20f) gpsLoc else netLoc
+                val netTooCoarseOverGps = netLoc.accuracy > 65f && gpsLoc.accuracy <= 35f && (now - gpsLoc.time <= 25_000L)
+                if (netTooCoarseOverGps || (gpsLoc.time >= netLoc.time - 8_000L && gpsLoc.accuracy <= netLoc.accuracy + 20f)) {
+                    gpsLoc
+                } else {
+                    netLoc
+                }
             } else {
                 gpsLoc ?: fusedLoc ?: netLoc ?: passiveLoc
             }
 
             var chosen = primaryChosen
             if (chosen == null || (fusedLoc != null && fusedLoc.time > chosen.time + 3_000L && fusedLoc.accuracy <= 40f)) {
-                if (fusedLoc != null && (gpsLoc == null || now - gpsLoc.time > 6_000L || fusedLoc.time > gpsLoc.time + 3_000L)) {
+                if (fusedLoc != null && (gpsLoc == null || now - gpsLoc.time > gpsFreshWindowMs || fusedLoc.time > gpsLoc.time + 3_000L)) {
                     chosen = fusedLoc
                 }
             }
@@ -13496,7 +13507,7 @@ class YaadGeofenceService : Service(), LocationListener {
                         editor.putBoolean(sonarDoneKey, false)
                         editor.putBoolean(completedCycleKey, false)
                         editor.putBoolean(uiDoneKey, false)
-                        if (prevEnterPhase != "PRE_ACTIVE") {
+                        if (prevEnterPhase != "PRE_ACTIVE" || !YaadAlarmPopupActivity.isShowingGeofencePopup()) {
                             wokenAlertPhaseSet.remove("\${id}_enter")
                         }
                         prefsModified = true
@@ -13520,7 +13531,7 @@ class YaadGeofenceService : Service(), LocationListener {
                         editor.putBoolean(sonarDoneKey, false)
                         editor.putBoolean(completedCycleKey, false)
                         editor.putBoolean(uiDoneKey, false)
-                        if (prevEnterPhase != "PRE_ACTIVE") {
+                        if (prevEnterPhase != "PRE_ACTIVE" || !YaadAlarmPopupActivity.isShowingGeofencePopup()) {
                             wokenAlertPhaseSet.remove("\${id}_enter")
                         }
                         prefsModified = true
@@ -15364,9 +15375,15 @@ class YaadGeofenceService : Service(), LocationListener {
             state.bOutT0 = bOutRes.second.second
 
             val reachRadius = rMeters - 2.0 * minOf(hb, 10.0)
+            val enterRawAccLimit = minOf(65.0, maxOf(35.0, rMeters * 0.05))
             val boundaryReachCond = state.pos == "OUT" && (
-                dm <= reachRadius || (d <= reachRadius && acc <= 35.0)
+                dm <= reachRadius || (d <= reachRadius && acc <= enterRawAccLimit)
                 )
+            val clearDeepEnter = matchEnter &&
+                state.pos == "OUT" &&
+                d <= reachRadius - maxOf(20.0, acc) &&
+                acc <= enterRawAccLimit &&
+                (!state.isStationary || effSpeed >= 2.0 || inwardClosingMps >= 1.2)
             val inReqGoodS = minOf(profile.confirmGoodS, 1.0)
             val inReqPoorS = minOf(profile.confirmPoorS, 1.5)
             val bInRes = updateConfirm(
@@ -15411,7 +15428,7 @@ class YaadGeofenceService : Service(), LocationListener {
                     event = "EXIT_CROSS"
                 }
                 state.exitArmed = false
-            } else if (state.pos == "OUT" && bInRes.first) {
+            } else if (state.pos == "OUT" && (bInRes.first || clearDeepEnter)) {
                 state.pos = "IN"
                 state.lastPosChange = t
                 state.bInCnt = 0
@@ -15440,14 +15457,15 @@ class YaadGeofenceService : Service(), LocationListener {
                 }
             }
 
-            // 5B. Hybrid Enter Layer 1: 20s speed-proportional pre-entry (max 500m), latched like expanded boundary
+            // 5B. Hybrid Enter Layer 1: 20s speed-proportional pre-entry (500m..1000m scaled with R), latched like expanded boundary
+            val maxPreLookaheadM = minOf(1000.0, maxOf(PRE_ENTER_MAX_LOOKAHEAD_M, rMeters * 0.25))
             val effectiveInwardMps = if (inwardClosingMps >= PRE_ENTER_MIN_CLOSING_MPS) {
                 maxOf(inwardClosingMps, minOf(effSpeed, inwardClosingMps * 1.25))
             } else {
                 0.0
             }
             val preEnterLeadMeters = minOf(
-                PRE_ENTER_MAX_LOOKAHEAD_M,
+                maxPreLookaheadM,
                 effectiveInwardMps * PRE_ENTER_TTC_SECONDS
             )
 
@@ -15456,7 +15474,7 @@ class YaadGeofenceService : Service(), LocationListener {
                 val preEnterCond = effectiveInwardMps >= PRE_ENTER_MIN_CLOSING_MPS &&
                     preEnterLeadMeters >= 20.0 &&
                     d <= preEnterThresh &&
-                    acc <= 45.0
+                    acc <= 65.0
                 val preReqGoodS = if (effSpeed >= 7.0) 1.0 else 1.5
                 val preRes = updateConfirm(
                     preEnterCond,
@@ -15473,7 +15491,7 @@ class YaadGeofenceService : Service(), LocationListener {
                     state.enterPhase = "PRE_ACTIVE"
                     state.latchedPreEnterRadiusM = maxOf(
                         rMeters + 20.0,
-                        minOf(rMeters + PRE_ENTER_MAX_LOOKAHEAD_M, rMeters + preEnterLeadMeters)
+                        minOf(rMeters + maxPreLookaheadM, rMeters + preEnterLeadMeters)
                     )
                     state.preInCnt = 0
                     state.preInT0 = 0.0
@@ -15492,7 +15510,7 @@ class YaadGeofenceService : Service(), LocationListener {
                 if (preEnterLeadMeters >= 20.0) {
                     state.latchedPreEnterRadiusM = maxOf(
                         state.latchedPreEnterRadiusM,
-                        minOf(rMeters + PRE_ENTER_MAX_LOOKAHEAD_M, rMeters + preEnterLeadMeters)
+                        minOf(rMeters + maxPreLookaheadM, rMeters + preEnterLeadMeters)
                     )
                 }
                 val latchedOuterLimit = (if (state.latchedPreEnterRadiusM > rMeters) state.latchedPreEnterRadiusM else rMeters + 20.0) + maxOf(hb, 20.0)
