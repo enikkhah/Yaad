@@ -107,6 +107,15 @@ export const LocationCaptureModal: React.FC<LocationCaptureModalProps> = ({
     };
   }, []);
 
+  const handleFieldFocusVisibleAboveKeyboard = (e: React.FocusEvent<HTMLElement>) => {
+    const el = e.currentTarget;
+    const scrollIt = () => {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    };
+    window.setTimeout(scrollIt, 140);
+    window.setTimeout(scrollIt, 320);
+  };
+
   // Fetch live current GPS coordinates
   const fetchCurrentLocation = () => {
     if (!navigator.geolocation) {
@@ -572,6 +581,7 @@ export const LocationCaptureModal: React.FC<LocationCaptureModalProps> = ({
                         step="any"
                         dir="ltr"
                         value={latInput}
+                        onFocus={handleFieldFocusVisibleAboveKeyboard}
                         onChange={(e) => {
                           const val = e.target.value;
                           setLatInput(val);
@@ -589,6 +599,7 @@ export const LocationCaptureModal: React.FC<LocationCaptureModalProps> = ({
                         step="any"
                         dir="ltr"
                         value={lngInput}
+                        onFocus={handleFieldFocusVisibleAboveKeyboard}
                         onChange={(e) => {
                           const val = e.target.value;
                           setLngInput(val);
@@ -615,6 +626,7 @@ export const LocationCaptureModal: React.FC<LocationCaptureModalProps> = ({
                     <input
                       type="text"
                       value={address}
+                      onFocus={handleFieldFocusVisibleAboveKeyboard}
                       onChange={(e) => setAddress(e.target.value)}
                       placeholder={isEn ? 'Enter or edit street address...' : 'آدرس مکان را وارد یا ویرایش کنید...'}
                       className="w-full bg-stone-950 border border-stone-700/80 focus:border-emerald-400 rounded-lg px-2.5 py-1.5 text-xs text-stone-200 placeholder-stone-500 focus:outline-none"
@@ -902,6 +914,7 @@ export const LocationCaptureModal: React.FC<LocationCaptureModalProps> = ({
                     <input
                       type="text"
                       value={geofenceCustomMessage}
+                      onFocus={handleFieldFocusVisibleAboveKeyboard}
                       onChange={(e) => setGeofenceCustomMessage(e.target.value)}
                       placeholder={isEn 
                         ? 'e.g. Arrived at parking / Left office...' 

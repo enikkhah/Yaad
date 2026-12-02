@@ -449,12 +449,12 @@ export const AlarmModal: React.FC<AlarmModalProps> = ({
               boxShadow: palette.cardShadow,
             }}
             onClick={(e) => e.stopPropagation()}
-            className={`w-full max-w-md overflow-hidden transition-colors ${
+            className={`w-full max-w-md max-h-[calc(100dvh-24px)] flex flex-col overflow-hidden transition-colors ${
               isMonolineCarbon ? 'rounded-2xl' : 'rounded-3xl'
             }`}
           >
             {/* 1-Minute Audio Ringing Progress Bar */}
-            <div style={{ backgroundColor: palette.progressTrackBg }} className="w-full h-1.5 overflow-hidden">
+            <div style={{ backgroundColor: palette.progressTrackBg }} className="w-full h-1.5 overflow-hidden shrink-0">
               <div
                 className="h-full transition-all duration-1000 ease-linear"
                 style={{
@@ -464,9 +464,9 @@ export const AlarmModal: React.FC<AlarmModalProps> = ({
               />
             </div>
 
-            <div className="p-5 sm:p-6 space-y-4">
+            <div className="flex-1 min-h-0 flex flex-col p-4 sm:p-6 gap-3.5 overflow-hidden">
               {/* Top Window Control Row (Physical LTR: Top-Left = Close (X), Center = Brand & Mute, Top-Right = Minimize (—)) */}
-              <div className="flex items-center justify-between gap-2" dir="ltr">
+              <div className="flex items-center justify-between gap-2 shrink-0" dir="ltr">
                 {/* Top-Left: Close Completely (X) */}
                 <button
                   type="button"
@@ -590,7 +590,7 @@ export const AlarmModal: React.FC<AlarmModalProps> = ({
                       borderWidth: '1px',
                       borderStyle: 'solid',
                     }}
-                    className="flex items-center justify-between gap-3 px-3 py-2 rounded-2xl"
+                    className="flex items-center justify-between gap-3 px-3 py-2 rounded-2xl shrink-0"
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
                       {isMonolineCarbon ? (
@@ -633,7 +633,7 @@ export const AlarmModal: React.FC<AlarmModalProps> = ({
                   </div>
 
                   {/* Scrollable Bundled Reminder Cards */}
-                  <div className="max-h-[42vh] overflow-y-auto space-y-2.5 pr-0.5">
+                  <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain space-y-2.5 pe-0.5">
                     {bundledReminders.map((item, idx) => {
                       const itemTime = formatJalaliTime(item.dueTimestamp, isEn ? 'en' : 'fa');
                       return (
@@ -675,7 +675,7 @@ export const AlarmModal: React.FC<AlarmModalProps> = ({
                               </div>
                               <h3
                                 style={{ color: palette.titleColor }}
-                                className="text-sm sm:text-base font-black leading-snug break-words"
+                                className="text-sm sm:text-base font-black leading-snug break-words [overflow-wrap:anywhere] line-clamp-3"
                               >
                                 {item.title}
                               </h3>
@@ -811,7 +811,7 @@ export const AlarmModal: React.FC<AlarmModalProps> = ({
                   <div
                     onClick={(e) => e.stopPropagation()}
                     style={{ borderTopColor: palette.subCardBorder }}
-                    className="space-y-2 pt-2 border-t"
+                    className="space-y-2 pt-2 border-t shrink-0"
                   >
                     <button
                       type="button"
@@ -905,6 +905,8 @@ export const AlarmModal: React.FC<AlarmModalProps> = ({
               ) : (
                 /* SINGLE REMINDER VIEW */
                 <>
+                  {/* Scrollable Middle Region so arbitrarily long titles/descriptions never push buttons off-screen */}
+                  <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain space-y-3 py-1 px-0.5">
                   {/* Centered Pulsing App Emblem */}
                   <div className="flex flex-col items-center justify-center pt-1 pb-1">
                     {isGeofenceAlarm ? (
@@ -1029,7 +1031,7 @@ export const AlarmModal: React.FC<AlarmModalProps> = ({
                     >
                       <h2
                         style={{ color: palette.titleColor }}
-                        className="text-xl sm:text-2xl font-black tracking-tight leading-snug"
+                        className="text-xl sm:text-2xl font-black tracking-tight leading-snug break-words [overflow-wrap:anywhere]"
                       >
                         {activePrimary.title}
                       </h2>
@@ -1054,7 +1056,7 @@ export const AlarmModal: React.FC<AlarmModalProps> = ({
                     {activePrimary.description && (
                       <p
                         style={{ color: palette.bodyColor }}
-                        className="text-xs sm:text-sm font-medium leading-relaxed pt-1"
+                        className="text-xs sm:text-sm font-medium leading-relaxed pt-1 break-words [overflow-wrap:anywhere]"
                       >
                         {activePrimary.description}
                       </p>
@@ -1086,11 +1088,12 @@ export const AlarmModal: React.FC<AlarmModalProps> = ({
                         </button>
                       )}
                   </div>
+                  </div>
 
                   {/* Primary + Secondary Action Buttons */}
                   <div
                     onClick={(e) => e.stopPropagation()}
-                    className="space-y-2.5 pt-1"
+                    className="space-y-2.5 pt-1 shrink-0"
                   >
                     {/* 1. Primary Full-Width Done Button */}
                     <button

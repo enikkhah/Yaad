@@ -721,7 +721,7 @@ export const GeofenceAlertModal: React.FC<GeofenceAlertModalProps> = ({
               >
                 <h2
                   style={{ color: palette.titleColor }}
-                  className="text-[28px] leading-[1.15] font-black line-clamp-2 break-words"
+                  className="w-full min-w-0 text-[28px] leading-[1.15] font-black line-clamp-2 break-words [overflow-wrap:anywhere]"
                 >
                   {primaryItem.locationTitle}
                 </h2>
@@ -734,7 +734,7 @@ export const GeofenceAlertModal: React.FC<GeofenceAlertModalProps> = ({
               </div>
 
               {/* 2. CENTER SECTION: Expanded Live Polar Trajectory Radar + Distance Box */}
-              <div className="w-full flex-1 min-h-0 flex flex-col items-center justify-center">
+              <div className="w-full flex-1 min-h-0 overflow-y-auto flex flex-col items-center justify-center">
                 <div className="w-full max-w-[min(calc(100vw-44px),36dvh)] mx-auto flex items-center justify-center">
                   <LivePolarRadar
                     locationTitle={primaryItem.locationTitle}
@@ -1041,7 +1041,7 @@ export const GeofenceAlertModal: React.FC<GeofenceAlertModalProps> = ({
                       <div className="flex items-center justify-between gap-[8px]">
                         <h3
                           style={{ color: palette.titleColor }}
-                          className="flex-1 text-[24px] leading-tight font-black line-clamp-2 break-words text-start"
+                          className="flex-1 min-w-0 text-[24px] leading-tight font-black line-clamp-2 break-words [overflow-wrap:anywhere] text-start"
                         >
                           {item.locationTitle}
                         </h3>

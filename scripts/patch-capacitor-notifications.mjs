@@ -9893,12 +9893,38 @@ class YaadAlarmPopupActivity : Activity() {
         )
         content.addView(minimalControlBar)
 
+        // Scrollable middle region (Emblem + Title + Body) capped smoothly so massive titles never push buttons off-screen
+        val middleScroll = object : android.widget.ScrollView(this) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                val maxByRatio = (resources.displayMetrics.heightPixels * 0.38f).toInt()
+                val maxBySafe = (resources.displayMetrics.heightPixels - dp(350f)).coerceAtLeast(dp(115f))
+                val maxScrollH = minOf(maxByRatio, maxBySafe)
+                val cappedHeightSpec = View.MeasureSpec.makeMeasureSpec(maxScrollH, View.MeasureSpec.AT_MOST)
+                super.onMeasure(widthMeasureSpec, cappedHeightSpec)
+            }
+        }
+        middleScroll.isVerticalScrollBarEnabled = true
+        val middleScrollLp = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        middleScrollLp.topMargin = dp(8f)
+        middleScroll.layoutParams = middleScrollLp
+
+        val middleLinear = LinearLayout(this)
+        middleLinear.orientation = LinearLayout.VERTICAL
+        middleLinear.gravity = Gravity.CENTER_HORIZONTAL
+        middleLinear.layoutParams = ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+
         // Centered Pulsing App Icon Emblem
         try {
             val emblemFrame = FrameLayout(this)
             val emblemSize = dp(68f)
             val emblemLp = LinearLayout.LayoutParams(emblemSize, emblemSize)
-            emblemLp.topMargin = dp(14f)
+            emblemLp.topMargin = dp(6f)
             emblemFrame.layoutParams = emblemLp
             emblemFrame.background = if (palette.isMonoline) {
                 makeOvalDrawable(palette.innerBoxBg, palette.cardBorder, 1.5f)
@@ -9928,7 +9954,7 @@ class YaadAlarmPopupActivity : Activity() {
             iconParams.gravity = Gravity.CENTER
             appIconView.layoutParams = iconParams
             emblemFrame.addView(appIconView)
-            content.addView(emblemFrame)
+            middleLinear.addView(emblemFrame)
 
             gpsPinPulseAnimator = ObjectAnimator.ofPropertyValuesHolder(
                 emblemFrame,
@@ -9943,15 +9969,13 @@ class YaadAlarmPopupActivity : Activity() {
         } catch (e: Exception) {
         }
 
-        // Subject (Title) - Distinct larger, extra-bold typography inside a highlighted box
+        // Subject (Title) - Distinct larger, extra-bold typography inside a highlighted scrollable box
         val titleTv = TextView(this)
         titleTv.text = titleStr
         titleTv.gravity = Gravity.CENTER
         titleTv.setTextColor(palette.titleColor)
-        titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
+        titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 21f)
         titleTv.typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
-        titleTv.maxLines = 3
-        titleTv.ellipsize = TextUtils.TruncateAt.END
         titleTv.setPadding(dp(16f), dp(12f), dp(16f), dp(12f))
         titleTv.background = makeRoundedDrawable(
             palette.innerBoxBg,
@@ -9963,12 +9987,12 @@ class YaadAlarmPopupActivity : Activity() {
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT
         )
-        titleParams.topMargin = dp(16f)
+        titleParams.topMargin = dp(14f)
         titleTv.layoutParams = titleParams
         titleTv.setOnClickListener {
             performTapOpenTimelineAction()
         }
-        content.addView(titleTv)
+        middleLinear.addView(titleTv)
 
         // Body / Saved Content
         if (bodyStr.isNotEmpty()) {
@@ -9978,19 +10002,20 @@ class YaadAlarmPopupActivity : Activity() {
             bodyTv.setTextColor(palette.bodyColor)
             bodyTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
             bodyTv.typeface = Typeface.DEFAULT_BOLD
-            bodyTv.maxLines = 5
-            bodyTv.ellipsize = TextUtils.TruncateAt.END
             val bodyParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
             )
-            bodyParams.topMargin = dp(12f)
+            bodyParams.topMargin = dp(10f)
             bodyTv.layoutParams = bodyParams
             bodyTv.setOnClickListener {
                 performTapOpenTimelineAction()
             }
-            content.addView(bodyTv)
+            middleLinear.addView(bodyTv)
         }
+
+        middleScroll.addView(middleLinear)
+        content.addView(middleScroll)
 
         // Mute Audio button (قطع صدا) so user can silence the alarm audio while keeping the card open
         val muteBtn = buildActionButton(

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { 
   MapPin, 
   ExternalLink, 
@@ -12,8 +12,6 @@ import {
   Pencil,
   Lightbulb,
   Radio,
-  Pause,
-  Play,
   Crosshair
 } from 'lucide-react';
 import { SavedLocation } from '../types';
@@ -54,8 +52,76 @@ export const SavedLocationCard: React.FC<SavedLocationCardProps> = ({
   const [imgLoaded, setImgLoaded] = useState(false);
   const [editingGeofenceField, setEditingGeofenceField] = useState<'radius' | 'triggerOn' | null>(null);
   const [draftRadius, setDraftRadius] = useState<string>(String(location.geofence?.radius || 100));
+  const [isRadiusInputFocused, setIsRadiusInputFocused] = useState(false);
+  const radiusEditorRef = useRef<HTMLDivElement>(null);
+  const radiusInputRef = useRef<HTMLInputElement>(null);
   const formattedDate = formatJalaliFull(location.createdAt, language);
   const displayTitle = formatSavedLocationTitle(location.title, language);
+
+  useEffect(() => {
+    if (editingGeofenceField !== 'radius' || !isRadiusInputFocused) {
+      return;
+    }
+
+    const prevBodyPaddingBottom = document.body.style.paddingBottom;
+
+    const keepInputAboveKeyboard = () => {
+      const targetEl = radiusEditorRef.current || radiusInputRef.current;
+      if (!targetEl) return;
+
+      const vv = window.visualViewport;
+      const visibleTop = vv ? vv.offsetTop : 0;
+      const visibleHeight = vv ? vv.height : window.innerHeight;
+      const visibleBottom = visibleTop + visibleHeight;
+      const estimatedKeyboardHeight = Math.max(
+        340,
+        window.innerHeight - visibleHeight + 120
+      );
+
+      document.body.style.paddingBottom = `${estimatedKeyboardHeight}px`;
+
+      const rect = targetEl.getBoundingClientRect();
+      if (rect.bottom > visibleBottom - 20 || rect.top < visibleTop + 12) {
+        targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        window.setTimeout(() => {
+          const vvLater = window.visualViewport;
+          const visBotLater = vvLater ? vvLater.offsetTop + vvLater.height : window.innerHeight;
+          const rectLater = targetEl.getBoundingClientRect();
+          if (rectLater.bottom > visBotLater - 18) {
+            window.scrollBy({
+              top: rectLater.bottom - (visBotLater - 26),
+              behavior: 'smooth',
+            });
+          } else if (rectLater.top < (vvLater ? vvLater.offsetTop : 0) + 12) {
+            window.scrollBy({
+              top: rectLater.top - ((vvLater ? vvLater.offsetTop : 0) + 20),
+              behavior: 'smooth',
+            });
+          }
+        }, 90);
+      }
+    };
+
+    keepInputAboveKeyboard();
+    const t1 = window.setTimeout(keepInputAboveKeyboard, 140);
+    const t2 = window.setTimeout(keepInputAboveKeyboard, 320);
+    const t3 = window.setTimeout(keepInputAboveKeyboard, 520);
+
+    const vv = window.visualViewport;
+    vv?.addEventListener('resize', keepInputAboveKeyboard);
+    vv?.addEventListener('scroll', keepInputAboveKeyboard);
+    window.addEventListener('resize', keepInputAboveKeyboard);
+
+    return () => {
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+      window.clearTimeout(t3);
+      vv?.removeEventListener('resize', keepInputAboveKeyboard);
+      vv?.removeEventListener('scroll', keepInputAboveKeyboard);
+      window.removeEventListener('resize', keepInputAboveKeyboard);
+      document.body.style.paddingBottom = prevBodyPaddingBottom;
+    };
+  }, [editingGeofenceField, isRadiusInputFocused]);
 
   const copyToClipboard = () => {
     const textToCopy = `${displayTitle}\nCoordinates: ${location.latitude}, ${location.longitude}\nGoogle Maps: ${location.googleMapsUrl}`;
@@ -223,10 +289,12 @@ export const SavedLocationCard: React.FC<SavedLocationCardProps> = ({
                 </span>
               </div>
 
-              {/* Pause / Resume Button */}
+              {/* Sliding Activation Toggle Switch */}
               {onToggleCheckpoint && (
                 <button
                   type="button"
+                  role="switch"
+                  aria-checked={isCheckpointActive}
                   onClick={() => {
                     if (!hasProAccess && onRequirePro) {
                       onRequirePro('geofence');
@@ -234,25 +302,34 @@ export const SavedLocationCard: React.FC<SavedLocationCardProps> = ({
                     }
                     onToggleCheckpoint(location.id);
                   }}
-                  className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border transition-colors cursor-pointer flex items-center gap-1 ${
+                  className={`flex items-center gap-2 px-2 py-1 rounded-xl border transition-all cursor-pointer group/sw shrink-0 focus:outline-none ${
                     isCheckpointActive
-                      ? 'bg-stone-800 hover:bg-stone-700 text-stone-300 border-stone-700'
-                      : 'bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border-emerald-500/40 font-bold'
+                      ? 'bg-emerald-500/15 border-emerald-400/60 hover:border-emerald-300'
+                      : 'bg-stone-900/90 border-stone-700 hover:border-stone-500'
                   }`}
-                  title={isCheckpointActive ? (isEn ? 'Pause Geofence' : 'توقف موقت حصار مکانی') : (isEn ? 'Activate Geofence' : 'فعال‌سازی حصار مکانی')}
+                  title={isCheckpointActive ? (isEn ? 'Pause Geofence' : 'غیرفعال کردن حصار مکانی') : (isEn ? 'Activate Geofence' : 'فعال‌سازی حصار مکانی')}
                 >
-                  {isCheckpointActive ? (
-                    <>
-                      <Pause className="w-2.5 h-2.5 text-stone-400" />
-                      <span>{isEn ? 'Pause' : 'توقف'}</span>
-                    </>
-                  ) : (
-                    <>
-                      <Play className="w-2.5 h-2.5 text-emerald-400" />
-                      <span>{isEn ? 'Activate' : 'فعال‌سازی'}</span>
-                      <ProBadge locked={!hasProAccess} />
-                    </>
-                  )}
+                  {!hasProAccess && <ProBadge locked={!hasProAccess} />}
+                  <span
+                    className={`text-[10px] font-black transition-colors ${
+                      isCheckpointActive ? 'text-emerald-300' : 'text-stone-400 group-hover/sw:text-stone-200'
+                    }`}
+                  >
+                    {isCheckpointActive ? (isEn ? 'On' : 'روشن') : (isEn ? 'Off' : 'خاموش')}
+                  </span>
+                  <div
+                    dir="ltr"
+                    className={`w-11 h-6 rounded-full border-2 p-0.5 flex items-center transition-all duration-200 shadow-inner ${
+                      isCheckpointActive
+                        ? 'bg-emerald-500 border-emerald-200 justify-end shadow-[0_0_10px_rgba(16,185,129,0.5)]'
+                        : 'bg-stone-700 border-stone-500 justify-start group-hover/sw:border-stone-300'
+                    }`}
+                  >
+                    <span
+                      style={{ backgroundColor: '#FFFFFF' }}
+                      className="w-4 h-4 rounded-full !bg-white shadow-md transition-all duration-200"
+                    />
+                  </div>
                 </button>
               )}
             </div>
@@ -322,13 +399,17 @@ export const SavedLocationCard: React.FC<SavedLocationCardProps> = ({
 
             {/* Inline Radius Editor */}
             {onUpdateGeofence && editingGeofenceField === 'radius' && (
-              <div className="p-2.5 rounded-xl bg-stone-900/95 border border-emerald-500/40 space-y-2 animate-in fade-in duration-150">
+              <div
+                ref={radiusEditorRef}
+                className="p-2.5 rounded-xl bg-stone-900/95 border border-emerald-500/40 space-y-2 animate-in fade-in duration-150"
+              >
                 <div className="grid grid-cols-3 gap-1.5">
                   {[100, 500, 1000, 5000, 10000, 25000].map((rVal) => (
                     <button
                       key={rVal}
                       type="button"
                       onClick={() => {
+                        setIsRadiusInputFocused(false);
                         onUpdateGeofence(location.id, { radius: rVal });
                         setEditingGeofenceField(null);
                       }}
@@ -346,16 +427,27 @@ export const SavedLocationCard: React.FC<SavedLocationCardProps> = ({
                 </div>
                 <div className="flex items-center gap-1.5">
                   <input
+                    ref={radiusInputRef}
                     type="number"
+                    inputMode="numeric"
                     min={10}
                     max={25000}
                     dir="ltr"
                     value={draftRadius}
+                    onFocus={() => setIsRadiusInputFocused(true)}
+                    onBlur={() => {
+                      window.setTimeout(() => {
+                        if (document.activeElement !== radiusInputRef.current) {
+                          setIsRadiusInputFocused(false);
+                        }
+                      }, 120);
+                    }}
                     onChange={(e) => setDraftRadius(e.target.value)}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter') {
                         const parsed = Number(draftRadius);
                         if (Number.isFinite(parsed) && parsed >= 10) {
+                          setIsRadiusInputFocused(false);
                           onUpdateGeofence(location.id, {
                             radius: Math.max(10, Math.min(25000, Math.round(parsed))),
                           });
@@ -363,7 +455,7 @@ export const SavedLocationCard: React.FC<SavedLocationCardProps> = ({
                         }
                       }
                     }}
-                    className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-stone-950 border border-stone-700 text-white font-mono text-xs focus:outline-none focus:border-emerald-500"
+                    className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-stone-950 border border-stone-700 text-white font-mono text-xs focus:outline-none focus:border-emerald-500 scroll-mb-24"
                     placeholder={isEn ? 'Meters (10-25000)' : 'متر (۱۰ تا ۲۵۰۰۰)'}
                   />
                   <span className="text-[10px] text-stone-400 shrink-0">{isEn ? 'm' : 'متر'}</span>
@@ -372,6 +464,7 @@ export const SavedLocationCard: React.FC<SavedLocationCardProps> = ({
                     onClick={() => {
                       const parsed = Number(draftRadius);
                       if (Number.isFinite(parsed) && parsed >= 10) {
+                        setIsRadiusInputFocused(false);
                         onUpdateGeofence(location.id, {
                           radius: Math.max(10, Math.min(25000, Math.round(parsed))),
                         });
@@ -384,7 +477,10 @@ export const SavedLocationCard: React.FC<SavedLocationCardProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setEditingGeofenceField(null)}
+                    onClick={() => {
+                      setIsRadiusInputFocused(false);
+                      setEditingGeofenceField(null);
+                    }}
                     className="px-2 py-1.5 rounded-lg bg-stone-800 hover:bg-stone-700 text-stone-300 font-bold text-[11px] cursor-pointer transition-colors shrink-0"
                   >
                     {isEn ? 'Cancel' : 'بستن'}
