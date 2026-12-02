@@ -1,7 +1,7 @@
 // Web Audio API synthesizer for category ring tunes, phone alarm sounds, and TTS voice announcements
 import { Capacitor } from '@capacitor/core';
 import { LocalNotifications } from '@capacitor/local-notifications';
-import { Category, PhoneAlarmSound, TtsVoiceGender } from '../types';
+import { PhoneAlarmSound, TtsVoiceGender } from '../types';
 import { isNativeAndroidApp } from './nativePermissions';
 import { speakWithNativeAndroidTts, stopNativeAndroidTts } from './nativeVoiceRecognition';
 import { getLocalTtsAudioUrl } from './localTtsBank';
@@ -1428,33 +1428,4 @@ export const speakAssistantQuestion = async (
     options?.onEnd?.();
     return false;
   }
-};
-
-export const speakReminderText = (
-  title: string,
-  category?: Category,
-  rate = 1.0,
-  lang: 'fa' | 'en' = 'fa',
-  gender: TtsVoiceGender = 'female'
-) => {
-  let text = '';
-  if (lang === 'en') {
-    if (category) {
-      const categoryLabel =
-        category === 'work' ? 'Work' : category === 'family' ? 'Family' : 'General';
-      text = `Reminder for ${categoryLabel}: ${title}`;
-    } else {
-      text = title;
-    }
-  } else {
-    if (category) {
-      const categoryLabel =
-        category === 'work' ? 'کاری' : category === 'family' ? 'خانوادگی' : 'عمومی';
-      text = `یادآورِ ${categoryLabel}: ${title}`;
-    } else {
-      text = title;
-    }
-  }
-
-  speakAssistantQuestion(text, { language: lang, gender, rate }).catch(() => {});
 };

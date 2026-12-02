@@ -4,7 +4,7 @@ import { Reminder, AppSettings } from '../types';
 import { getAlertThemePalette } from '../utils/alertThemePalette';
 import { formatJalaliFull, formatJalaliTime, toPersianDigits } from '../utils/jalali';
 import { getRecurrenceLabel } from '../utils/recurrence';
-import { stopAlarmRinging, speakReminderText } from '../utils/audio';
+import { stopAlarmRinging } from '../utils/audio';
 import {
   triggerOutOfAppPersistentNotification,
   clearOutOfAppPersistentNotification,
@@ -106,28 +106,6 @@ export const AlarmModal: React.FC<AlarmModalProps> = ({
       triggerOutOfAppPersistentNotification(activePrimary, settings).catch(() => {});
     }
 
-    let ttsTimer: any = null;
-    const readableTitles = bundledReminders
-      .filter((r) => r.voiceReadAloud)
-      .map((r) => r.title);
-    if (readableTitles.length > 0) {
-      const combinedSpeechText =
-        readableTitles.length > 1
-          ? isEn
-            ? `You have ${readableTitles.length} simultaneous reminders: ${readableTitles.join(', and ')}`
-            : `${toPersianDigits(readableTitles.length)} یادآور همزمان: ${readableTitles.join(' ، و ')}`
-          : readableTitles[0];
-      ttsTimer = setTimeout(() => {
-        speakReminderText(
-          combinedSpeechText,
-          activePrimary.category,
-          settings?.ttsVoiceRate ?? 0.95,
-          settings?.language || 'fa',
-          settings?.ttsVoiceGender || 'female'
-        );
-      }, 600);
-    }
-
     // 60-second audio countdown timer: mutes the 1-minute alarm sound and schedules the +15m repeat,
     // while keeping this Full-Screen Alert Modal open on screen until the user explicitly reacts!
     const intervalId = window.setInterval(() => {
@@ -149,7 +127,6 @@ export const AlarmModal: React.FC<AlarmModalProps> = ({
 
     return () => {
       window.clearInterval(intervalId);
-      if (ttsTimer) clearTimeout(ttsTimer);
     };
   }, [
     bundleSignature,
@@ -160,8 +137,6 @@ export const AlarmModal: React.FC<AlarmModalProps> = ({
     settings?.alarmVolume,
     settings?.vibrationEnabled,
     settings?.language,
-    settings?.ttsVoiceRate,
-    settings?.ttsVoiceGender,
   ]);
 
   useEffect(() => {
