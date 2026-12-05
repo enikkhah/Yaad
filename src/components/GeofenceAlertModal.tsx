@@ -432,6 +432,9 @@ export const GeofenceAlertModal: React.FC<GeofenceAlertModalProps> = ({
   const getConciseStatusText = (item: GeofenceAlertData): string => {
     const phase: GeofenceScenarioPhase | undefined = item.scenarioPhase;
 
+    if (item.customMessage && item.customMessage.trim()) {
+      return item.customMessage.trim();
+    }
     if (item.visualBannerMessage) {
       return item.visualBannerMessage;
     }
@@ -727,7 +730,7 @@ export const GeofenceAlertModal: React.FC<GeofenceAlertModalProps> = ({
                 </h2>
                 <p
                   style={{ color: palette.statusSubtleColor }}
-                  className="w-full text-[12.5px] font-bold mt-[3px] truncate"
+                  className="w-full text-[12.5px] font-bold mt-[3px] line-clamp-2 break-words [overflow-wrap:anywhere]"
                 >
                   {getConciseStatusText(primaryItem)}
                 </p>
@@ -1084,7 +1087,7 @@ export const GeofenceAlertModal: React.FC<GeofenceAlertModalProps> = ({
                       {statusStr && (
                         <p
                           style={{ color: palette.bodyColor }}
-                          className="text-[13px] font-bold mt-[4px] text-start truncate"
+                          className="text-[13px] font-bold mt-[4px] text-start line-clamp-2 break-words [overflow-wrap:anywhere]"
                         >
                           {statusStr}
                         </p>

@@ -38,6 +38,7 @@ export interface EvaluatedGeofenceAlertItem {
   sonarMode: SonarScenarioMode;
   sonarIntervalMs: number;
   isVisualOnly: boolean;
+  customMessage?: string;
   visualBannerMessage?: string;
   phaseRemainingSeconds?: number;
   entryToastMessage?: string;
@@ -1154,6 +1155,7 @@ function evaluateSingleItemScenario(params: {
   targetId: string;
   title: string;
   description?: string;
+  customMessage?: string;
   latitude: number;
   longitude: number;
   radius: number;
@@ -1172,6 +1174,7 @@ function evaluateSingleItemScenario(params: {
     targetId,
     title,
     description,
+    customMessage,
     latitude,
     longitude,
     radius,
@@ -1271,13 +1274,14 @@ function evaluateSingleItemScenario(params: {
   // Once the 10s 5Hz stage finishes (`sonarFinishedForCycle`), 6s sonar is permanently cut off for the rest of this cycle
   const effectivePlayAudio = playAudio && !st.audioMutedForCycle && !st.sonarFinishedForCycle;
 
-  // Concise core status phrases matching user specification
-  const msgEntered = isEn ? `Entered «${title}»` : `ورود به حصار مکانی «${title}»`;
-  const msgCenter = isEn
-    ? `Arrived at central zone of «${title}»`
-    : `رسیدن به ناحیه مرکزی «${title}»`;
-  const msgExiting = isEn ? `Exiting «${title}»` : `در حال خروج از حصار مکانی «${title}»`;
-  const msgExited = isEn ? `Exited geofence «${title}»` : `خارج شدن از حصار مکانی «${title}»`;
+  // Concise core status phrases (prefer user customMessage if provided)
+  const customPhrase = (customMessage || '').trim();
+  const msgEntered = customPhrase || (isEn ? `Entered «${title}»` : `ورود به حصار مکانی «${title}»`);
+  const msgCenter =
+    customPhrase ||
+    (isEn ? `Arrived at central zone of «${title}»` : `رسیدن به ناحیه مرکزی «${title}»`);
+  const msgExiting = customPhrase || (isEn ? `Exiting «${title}»` : `در حال خروج از حصار مکانی «${title}»`);
+  const msgExited = customPhrase || (isEn ? `Exited geofence «${title}»` : `خارج شدن از حصار مکانی «${title}»`);
 
   const directionConfirmMeters = Math.max(4, Math.min(12, Math.round((accuracy || 12) * 0.35)));
 
@@ -1468,9 +1472,11 @@ function evaluateSingleItemScenario(params: {
       }
     }
 
-    const msgApproachingEarly = isEn
-      ? `Approaching «${title}» (~20s to border)`
-      : `نزدیک شدن به «${title}» (حدود ۲۰ ثانیه تا مرز)`;
+    const msgApproachingEarly =
+      customPhrase ||
+      (isEn
+        ? `Approaching «${title}» (~20s to border)`
+        : `نزدیک شدن به «${title}» (حدود ۲۰ ثانیه تا مرز)`);
     const activeApproachPhrase = insidePhysicalBoundary ? msgEntered : msgApproachingEarly;
 
     let entryToastMessage: string | undefined = undefined;
@@ -1510,6 +1516,7 @@ function evaluateSingleItemScenario(params: {
           sonarMode: 'enter',
           sonarIntervalMs: 200,
           isVisualOnly: false,
+          customMessage: customPhrase || undefined,
           visualBannerMessage: msgCenter,
           phaseRemainingSeconds: remSec,
           entryToastMessage,
@@ -1549,6 +1556,7 @@ function evaluateSingleItemScenario(params: {
           sonarMode: 'enter',
           sonarIntervalMs: 6000,
           isVisualOnly: true,
+          customMessage: customPhrase || undefined,
           visualBannerMessage: msgCenter,
           phaseRemainingSeconds: remVisualSec,
           entryToastMessage,
@@ -1600,6 +1608,7 @@ function evaluateSingleItemScenario(params: {
         sonarMode: 'enter',
         sonarIntervalMs: 6000,
         isVisualOnly: false,
+        customMessage: customPhrase || undefined,
         visualBannerMessage: entryToastMessage || activeApproachPhrase,
         entryToastMessage,
         entryToastRemainingSeconds,
@@ -1767,6 +1776,7 @@ function evaluateSingleItemScenario(params: {
         sonarMode: 'exit',
         sonarIntervalMs: 200,
         isVisualOnly: false,
+        customMessage: customPhrase || undefined,
         visualBannerMessage: msgExited,
         phaseRemainingSeconds: remSec,
         isAudioMuted: st.audioMutedForCycle,
@@ -1803,6 +1813,7 @@ function evaluateSingleItemScenario(params: {
         sonarMode: 'exit',
         sonarIntervalMs: 6000,
         isVisualOnly: true,
+        customMessage: customPhrase || undefined,
         visualBannerMessage: msgExited,
         phaseRemainingSeconds: remVisualSec,
         isAudioMuted: st.audioMutedForCycle,
@@ -1894,6 +1905,7 @@ function evaluateSingleItemScenario(params: {
       sonarMode: 'exit',
       sonarIntervalMs: 6000,
       isVisualOnly: false,
+      customMessage: customPhrase || undefined,
       visualBannerMessage: msgExiting,
       isAudioMuted: st.audioMutedForCycle,
       initialDistance: distance,
@@ -2126,6 +2138,7 @@ export function evaluateAllActiveGeofenceScenarios(
       targetId: loc.id,
       title: displayTitle,
       description: loc.description || loc.geofence.customMessage,
+      customMessage: loc.geofence.customMessage?.trim() || undefined,
       latitude: loc.latitude,
       longitude: loc.longitude,
       radius: loc.geofence.radius || 100,

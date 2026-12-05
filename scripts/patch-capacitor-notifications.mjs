@@ -8686,7 +8686,7 @@ class YaadAlarmPopupActivity : Activity() {
             statusTv.setTextColor(palette.bodyColor)
             statusTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             statusTv.setTypeface(Typeface.DEFAULT_BOLD)
-            statusTv.maxLines = 1
+            statusTv.maxLines = 2
             statusTv.ellipsize = TextUtils.TruncateAt.END
             statusTv.visibility = if (cleanCardBody.isNotEmpty()) View.VISIBLE else View.GONE
             val statusLp = LinearLayout.LayoutParams(
@@ -9001,7 +9001,7 @@ class YaadAlarmPopupActivity : Activity() {
         bodyTv.setTextColor(palette.statusSubtleColor)
         bodyTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
         bodyTv.setTypeface(Typeface.DEFAULT_BOLD)
-        bodyTv.maxLines = 1
+        bodyTv.maxLines = 2
         bodyTv.ellipsize = TextUtils.TruncateAt.END
         bodyTv.visibility = if (cleanBody.isNotEmpty()) View.VISIBLE else View.GONE
         val bodyParams = LinearLayout.LayoutParams(
@@ -13390,6 +13390,10 @@ class YaadGeofenceService : Service(), LocationListener {
                 }
 
                 val title = item.optString("title", "")
+                val itemType = item.optString("type", "location")
+                val rawCustomMessage = item.optString("customMessage", "").trim()
+                val customAnnouncement = if (rawCustomMessage.isNotEmpty() && (itemType == "location" || rawCustomMessage != title)) rawCustomMessage else ""
+                val playAudioEnabled = item.optBoolean("playAudio", true)
                 val targetLat = item.optDouble("latitude", Double.NaN)
                 val targetLon = item.optDouble("longitude", Double.NaN)
                 if (targetLat.isNaN() || targetLon.isNaN()) continue
@@ -13640,7 +13644,7 @@ class YaadGeofenceService : Service(), LocationListener {
                         prefsModified = true
                     }
                     if (fiveHzStart > 0L) {
-                        val exitedMsg = if (isEn) "Exited geofence «\$title»" else "خارج شدن از حصار مکانی «\$title»"
+                        val exitedMsg = if (customAnnouncement.isNotEmpty()) customAnnouncement else if (isEn) "Exited geofence «\$title»" else "خارج شدن از حصار مکانی «\$title»"
                         val elapsed5Hz = (now - fiveHzStart).coerceAtLeast(0L)
                         if (elapsed5Hz < 10_000L) {
                             activeCandidates.add(
@@ -13658,7 +13662,7 @@ class YaadGeofenceService : Service(), LocationListener {
                                     visualOnlyBanner = false,
                                     visualBannerText = exitedMsg,
                                     is5Hz = true,
-                                    playAudio = true
+                                    playAudio = playAudioEnabled
                                 )
                             )
                         } else {
@@ -13697,7 +13701,7 @@ class YaadGeofenceService : Service(), LocationListener {
                         prefsModified = true
                     }
                     if (fiveHzStart > 0L) {
-                        val centerMsg = if (isEn) "Arrived at central zone of «\$title»" else "رسیدن به ناحیه مرکزی «\$title»"
+                        val centerMsg = if (customAnnouncement.isNotEmpty()) customAnnouncement else if (isEn) "Arrived at central zone of «\$title»" else "رسیدن به ناحیه مرکزی «\$title»"
                         val elapsed5Hz = (now - fiveHzStart).coerceAtLeast(0L)
                         if (elapsed5Hz < 10_000L) {
                             activeCandidates.add(
@@ -13715,7 +13719,7 @@ class YaadGeofenceService : Service(), LocationListener {
                                     visualOnlyBanner = false,
                                     visualBannerText = centerMsg,
                                     is5Hz = true,
-                                    playAudio = true
+                                    playAudio = playAudioEnabled
                                 )
                             )
                         } else {
@@ -13748,7 +13752,7 @@ class YaadGeofenceService : Service(), LocationListener {
                 }
 
                 if (matchExit && state.exitPhase == "ACTIVE" && !sonarDone) {
-                    val exitingMsg = if (isEn) "Exiting «\$title»" else "در حال خروج از حصار مکانی «\$title»"
+                    val exitingMsg = if (customAnnouncement.isNotEmpty()) customAnnouncement else if (isEn) "Exiting «\$title»" else "در حال خروج از حصار مکانی «\$title»"
                     val distToBoundary = maxOf(0, radius - distanceInt)
                     activeCandidates.add(
                         ZoneAlertCandidate(
@@ -13765,12 +13769,14 @@ class YaadGeofenceService : Service(), LocationListener {
                             visualOnlyBanner = false,
                             visualBannerText = exitingMsg,
                             is5Hz = false,
-                            playAudio = true
+                            playAudio = playAudioEnabled
                         )
                     )
                 } else if (matchEnter && (state.enterPhase == "ACTIVE" || state.enterPhase == "PRE_ACTIVE") && !sonarDone) {
                     val isPreEnter = state.enterPhase == "PRE_ACTIVE"
-                    val statusMsg = if (isPreEnter) {
+                    val statusMsg = if (customAnnouncement.isNotEmpty()) {
+                        customAnnouncement
+                    } else if (isPreEnter) {
                         if (isEn) "Approaching «\$title» (~20s to border)" else "نزدیک شدن به «\$title» (حدود ۲۰ ثانیه تا مرز)"
                     } else {
                         if (isEn) "Entered «\$title»" else "ورود به حصار مکانی «\$title»"
@@ -13790,7 +13796,7 @@ class YaadGeofenceService : Service(), LocationListener {
                             visualOnlyBanner = false,
                             visualBannerText = statusMsg,
                             is5Hz = false,
-                            playAudio = true
+                            playAudio = playAudioEnabled
                         )
                     )
                 }
@@ -16658,7 +16664,7 @@ class YaadGeofenceService : Service(), LocationListener {
                         val o = oldArr.optJSONObject(i) ?: continue
                         val oid = o.optString("id", "")
                         if (oid.isNotEmpty()) {
-                            oldMap[oid] = "\${o.optInt("radius", 200)}_\${o.optString("triggerOn", "enter")}_\${o.optDouble("latitude", 0.0)}_\${o.optDouble("longitude", 0.0)}_\${o.optString("title", "")}_\${o.optString("description", "")}_\${o.optString("customMessage", "")}"
+                            oldMap[oid] = "\${o.optInt("radius", 200)}_\${o.optString("triggerOn", "enter")}_\${o.optDouble("latitude", 0.0)}_\${o.optDouble("longitude", 0.0)}_\${o.optString("title", "")}_\${o.optString("description", "")}_\${o.optString("customMessage", "")}_\${o.optBoolean("playAudio", true)}"
                         }
                     }
                 } catch (e: Exception) {
@@ -16717,7 +16723,7 @@ class YaadGeofenceService : Service(), LocationListener {
                     val nid = n.optString("id", "")
                     if (nid.isEmpty()) continue
                     newIds.add(nid)
-                    val sig = "\${n.optInt("radius", 200)}_\${n.optString("triggerOn", "enter")}_\${n.optDouble("latitude", 0.0)}_\${n.optDouble("longitude", 0.0)}_\${n.optString("title", "")}_\${n.optString("description", "")}_\${n.optString("customMessage", "")}"
+                    val sig = "\${n.optInt("radius", 200)}_\${n.optString("triggerOn", "enter")}_\${n.optDouble("latitude", 0.0)}_\${n.optDouble("longitude", 0.0)}_\${n.optString("title", "")}_\${n.optString("description", "")}_\${n.optString("customMessage", "")}_\${n.optBoolean("playAudio", true)}"
                     val configChanged = !oldMap.containsKey(nid) || oldMap[nid] != sig
                     if (configChanged) {
                         clearNativeKeysForItem(nid)

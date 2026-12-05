@@ -202,10 +202,11 @@ export const ReminderForm: React.FC<ReminderFormProps> = ({
     setPickerSessionKey((prev) => prev + 1);
 
     if (initialData) {
-      // Editing existing reminder: preserve its scheduled date & time if it is in the future;
-      // if it was already in the past, default to 2 minutes from now so user can easily reschedule
+      // Editing existing reminder: always display its exact saved date & time (even if currently ringing or past)
       const reminderTime =
-        initialData.dueTimestamp && initialData.dueTimestamp > Date.now()
+        typeof initialData.dueTimestamp === 'number' &&
+        Number.isFinite(initialData.dueTimestamp) &&
+        initialData.dueTimestamp > 0
           ? initialData.dueTimestamp
           : Date.now() + 2 * 60 * 1000;
       if (isEn) {
@@ -333,7 +334,7 @@ export const ReminderForm: React.FC<ReminderFormProps> = ({
     return () => {
       stopVoiceListening();
     };
-  }, [isOpen, initialData, prefillData]);
+  }, [isOpen, initialData, prefillData, isEn]);
 
   // Virtual keyboard tracking: keeps footer button pinned directly above virtual keyboard
   const [viewportHeight, setViewportHeight] = useState<number | null>(null);

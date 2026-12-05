@@ -2743,6 +2743,7 @@ export default function App() {
           a.isVisualOnly !== b.isVisualOnly ||
           a.isAudioMuted !== b.isAudioMuted ||
           a.phaseRemainingSeconds !== b.phaseRemainingSeconds ||
+          a.customMessage !== b.customMessage ||
           a.visualBannerMessage !== b.visualBannerMessage ||
           a.entryToastMessage !== b.entryToastMessage ||
           a.entryToastRemainingSeconds !== b.entryToastRemainingSeconds
@@ -3361,6 +3362,34 @@ export default function App() {
       nextLocations,
       settingsRef.current.language || 'fa'
     );
+
+    const updatedLoc = nextLocations.find((l) => l.id === locationId);
+    if (
+      isGeofenceActiveRef.current &&
+      updatedLoc?.geofence?.enabled &&
+      isDeviceGpsCurrentlyOnSync() !== false &&
+      typeof navigator !== 'undefined' &&
+      navigator.geolocation
+    ) {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          if (isDeviceGpsCurrentlyOnSync() === false) return;
+          deviceGpsEnabledRef.current = true;
+          evaluateUserPositionAgainstAllGeofences(
+            {
+              latitude: pos.coords.latitude,
+              longitude: pos.coords.longitude,
+              accuracy: pos.coords.accuracy,
+              speed: typeof pos.coords.speed === 'number' && Number.isFinite(pos.coords.speed) ? pos.coords.speed : null,
+              timestamp: pos.timestamp || Date.now(),
+            },
+            true
+          );
+        },
+        () => {},
+        { enableHighAccuracy: true, timeout: 6000, maximumAge: 0 }
+      );
+    }
   };
 
   // Google sign in / out handlers (Web/PWA only; disabled on native Android APK)
@@ -3466,16 +3495,23 @@ export default function App() {
     if (editingReminder) {
       const editedId = editingReminder.id;
       const cleanId = editedId.replace(/^(loc_|rem_)/, '');
+      removeAlarmReminderFromBundle(editedId);
       triggeredAlarmsRef.current.delete(editedId);
       recentNotificationActionsRef.current.delete(editedId);
       resetGeofenceProximityState(editedId);
 
+      const isFutureSchedule = data.dueTimestamp >= Date.now();
       const updatedReminder: Reminder = {
         ...editingReminder,
         ...data,
-        status: data.dueTimestamp >= Date.now() ? 'pending' : editingReminder.status,
+        status: isFutureSchedule ? 'pending' : editingReminder.status,
         acknowledged: false,
         lastActionAt: undefined,
+        postponeCount: isFutureSchedule ? 0 : editingReminder.postponeCount,
+        autoRepeatCount: isFutureSchedule ? 0 : editingReminder.autoRepeatCount,
+        postponedAt: isFutureSchedule ? undefined : editingReminder.postponedAt,
+        notifiedAt: isFutureSchedule ? undefined : editingReminder.notifiedAt,
+        completedAt: isFutureSchedule ? undefined : editingReminder.completedAt,
         googleCalendarEventId: calendarEventId || editingReminder.googleCalendarEventId,
       };
 
@@ -3487,6 +3523,9 @@ export default function App() {
       );
       remindersRef.current = nextReminders;
       setReminders(nextReminders);
+      try {
+        localStorage.setItem(REMINDERS_STORAGE_KEY, JSON.stringify(nextReminders));
+      } catch {}
 
       if (updatedReminder.geofence?.enabled) {
         isGeofenceActiveRef.current = true;

@@ -165,10 +165,14 @@ export const WheelPicker: React.FC<WheelPickerProps> = ({
       const rafId = requestAnimationFrame(() => {
         if (!isScrollingRef.current && containerRef.current) {
           isProgrammaticScrollRef.current = true;
+          if (programmaticTimerRef.current) {
+            clearTimeout(programmaticTimerRef.current);
+          }
           containerRef.current.scrollTop = targetGlobalIndex * itemHeight;
-          setTimeout(() => {
+          programmaticTimerRef.current = setTimeout(() => {
             isProgrammaticScrollRef.current = false;
-          }, 32);
+            programmaticTimerRef.current = null;
+          }, 120);
         }
       });
       return () => cancelAnimationFrame(rafId);
