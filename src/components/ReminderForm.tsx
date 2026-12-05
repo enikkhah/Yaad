@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Category, Priority, Reminder, RecurrenceType, SavedLocation } from '../types';
 import { 
@@ -112,9 +112,9 @@ export const ReminderForm: React.FC<ReminderFormProps> = ({
   const [validationError, setValidationError] = useState<string | null>(null);
   const [showMoreOptions, setShowMoreOptions] = useState(false);
 
-  // Calculate dynamic default time (+2 minutes from now)
+  // Calculate dynamic default time (+5 minutes from now)
   const getDynamicDefaultTime = () => {
-    const t = Date.now() + 2 * 60 * 1000;
+    const t = Date.now() + 5 * 60 * 1000;
     const j = getJalaliComponents(t);
     const d = new Date(t);
     return {
@@ -129,7 +129,7 @@ export const ReminderForm: React.FC<ReminderFormProps> = ({
     };
   };
 
-  // Persian/Gregorian date picker states initialized to exactly 2 minutes after current time
+  // Persian/Gregorian date picker states initialized to exactly 5 minutes after current time
   const [selectedYear, setSelectedYear] = useState(() => language === 'en' ? getDynamicDefaultTime().gregorian.year : getDynamicDefaultTime().jalali.year);
   const [selectedMonth, setSelectedMonth] = useState(() => language === 'en' ? getDynamicDefaultTime().gregorian.month : getDynamicDefaultTime().jalali.month);
   const [selectedDay, setSelectedDay] = useState(() => language === 'en' ? getDynamicDefaultTime().gregorian.day : getDynamicDefaultTime().jalali.day);
@@ -182,8 +182,8 @@ export const ReminderForm: React.FC<ReminderFormProps> = ({
   const initializedSessionRef = useRef<string | null>(null);
   const [pickerSessionKey, setPickerSessionKey] = useState<number>(0);
 
-  // Sync state with initial data or defaults
-  useEffect(() => {
+  // Sync state with initial data or defaults synchronously before paint
+  useLayoutEffect(() => {
     if (!isOpen) {
       initializedSessionRef.current = null;
       stopVoiceListening();
@@ -208,7 +208,7 @@ export const ReminderForm: React.FC<ReminderFormProps> = ({
         Number.isFinite(initialData.dueTimestamp) &&
         initialData.dueTimestamp > 0
           ? initialData.dueTimestamp
-          : Date.now() + 2 * 60 * 1000;
+          : Date.now() + 5 * 60 * 1000;
       if (isEn) {
         const d = new Date(reminderTime);
         setSelectedYear(d.getFullYear());
@@ -252,7 +252,7 @@ export const ReminderForm: React.FC<ReminderFormProps> = ({
       const reminderTime =
         prefillData.dueTimestamp && prefillData.dueTimestamp > Date.now()
           ? prefillData.dueTimestamp
-          : Date.now() + 2 * 60 * 1000;
+          : Date.now() + 5 * 60 * 1000;
       if (isEn) {
         const d = new Date(reminderTime);
         setSelectedYear(d.getFullYear());
@@ -296,8 +296,8 @@ export const ReminderForm: React.FC<ReminderFormProps> = ({
       );
       setShowMoreOptions(hasExtraData);
     } else {
-      // Creating new reminder: default date & time is automatically set to current time + 2 minutes on each open
-      const defaultTime = Date.now() + 2 * 60 * 1000;
+      // Creating new reminder: default date & time is automatically set to current time + 5 minutes on each open
+      const defaultTime = Date.now() + 5 * 60 * 1000;
       if (isEn) {
         const d = new Date(defaultTime);
         setSelectedYear(d.getFullYear());
@@ -866,10 +866,10 @@ export const ReminderForm: React.FC<ReminderFormProps> = ({
                     </div>
                     <button
                       type="button"
-                      onClick={() => applyPreset(2)}
+                      onClick={() => applyPreset(5)}
                       className="shrink-0 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-black text-[11px] transition-all cursor-pointer active:scale-95"
                     >
-                      {isEn ? 'Set to Now +2m' : 'تنظیم به زمان حال'}
+                      {isEn ? 'Set to Now +5m' : 'تنظیم به زمان حال'}
                     </button>
                   </div>
                 )}

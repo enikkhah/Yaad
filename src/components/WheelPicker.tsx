@@ -1,4 +1,4 @@
-import React, { useRef, useEffect, useState, useCallback, useMemo } from 'react';
+import React, { useRef, useEffect, useLayoutEffect, useState, useCallback, useMemo } from 'react';
 import { Keyboard } from 'lucide-react';
 
 interface WheelPickerProps {
@@ -30,7 +30,9 @@ export const WheelPicker: React.FC<WheelPickerProps> = ({
   const scrollDebounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isProgrammaticScrollRef = useRef(false);
   const programmaticTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const postAnimTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hasInitializedScrollRef = useRef(false);
+  const hasUserInteractedRef = useRef(false);
   const lastEmittedValueRef = useRef<number>(selectedValue);
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
@@ -109,6 +111,7 @@ export const WheelPicker: React.FC<WheelPickerProps> = ({
       const el = containerRef.current;
       if (!el) return;
       isProgrammaticScrollRef.current = true;
+      hasUserInteractedRef.current = false;
       if (programmaticTimerRef.current) {
         clearTimeout(programmaticTimerRef.current);
       }
@@ -117,13 +120,19 @@ export const WheelPicker: React.FC<WheelPickerProps> = ({
       if (smooth) {
         el.scrollTo({ top: targetScrollTop, behavior: 'smooth' });
       } else {
+        el.style.scrollSnapType = 'none';
         el.scrollTop = targetScrollTop;
+        requestAnimationFrame(() => {
+          if (containerRef.current && !isMouseDraggingRef.current) {
+            containerRef.current.style.scrollSnapType = 'y mandatory';
+          }
+        });
       }
 
       programmaticTimerRef.current = setTimeout(() => {
         isProgrammaticScrollRef.current = false;
         programmaticTimerRef.current = null;
-      }, smooth ? 240 : 32);
+      }, smooth ? 260 : 80);
     },
     [itemHeight]
   );
@@ -149,35 +158,59 @@ export const WheelPicker: React.FC<WheelPickerProps> = ({
     [effectiveItems, itemCount, itemHeight]
   );
 
-  // Center scroll on selectedValue upon mount or when changed externally (e.g. +2m / +5m preset or editing reminder)
-  useEffect(() => {
+  // Center scroll on selectedValue upon mount or when changed externally (e.g. +5m preset or editing reminder)
+  useLayoutEffect(() => {
     if (isTypingMode) return;
     const isInitial = !hasInitializedScrollRef.current;
     const isExternalChange = selectedValue !== lastEmittedValueRef.current;
 
     if (isInitial || (!isScrollingRef.current && isExternalChange)) {
       hasInitializedScrollRef.current = true;
+      hasUserInteractedRef.current = false;
       lastEmittedValueRef.current = selectedValue;
       setActiveCenterValue(selectedValue);
       const targetGlobalIndex = MID_CYCLE * itemCount + selectedOriginalIndex;
-      scrollToGlobalIndex(targetGlobalIndex, false);
-      // Double-check after layout paint to guarantee exact centering inside animated modals
-      const rafId = requestAnimationFrame(() => {
-        if (!isScrollingRef.current && containerRef.current) {
-          isProgrammaticScrollRef.current = true;
-          if (programmaticTimerRef.current) {
-            clearTimeout(programmaticTimerRef.current);
-          }
-          containerRef.current.scrollTop = targetGlobalIndex * itemHeight;
-          programmaticTimerRef.current = setTimeout(() => {
-            isProgrammaticScrollRef.current = false;
-            programmaticTimerRef.current = null;
-          }, 120);
+      const targetTop = targetGlobalIndex * itemHeight;
+
+      const applySnaplessTop = () => {
+        const el = containerRef.current;
+        if (!el || isScrollingRef.current || hasUserInteractedRef.current) return;
+        isProgrammaticScrollRef.current = true;
+        if (programmaticTimerRef.current) {
+          clearTimeout(programmaticTimerRef.current);
         }
+        el.style.scrollSnapType = 'none';
+        el.scrollTop = targetTop;
+        programmaticTimerRef.current = setTimeout(() => {
+          if (containerRef.current && !isMouseDraggingRef.current) {
+            containerRef.current.style.scrollSnapType = 'y mandatory';
+          }
+          isProgrammaticScrollRef.current = false;
+          programmaticTimerRef.current = null;
+        }, 80);
+      };
+
+      applySnaplessTop();
+      const rafId = requestAnimationFrame(() => {
+        applySnaplessTop();
       });
-      return () => cancelAnimationFrame(rafId);
+      if (postAnimTimerRef.current) {
+        clearTimeout(postAnimTimerRef.current);
+      }
+      postAnimTimerRef.current = setTimeout(() => {
+        postAnimTimerRef.current = null;
+        applySnaplessTop();
+      }, 240);
+
+      return () => {
+        cancelAnimationFrame(rafId);
+        if (postAnimTimerRef.current) {
+          clearTimeout(postAnimTimerRef.current);
+          postAnimTimerRef.current = null;
+        }
+      };
     }
-  }, [selectedValue, selectedOriginalIndex, itemCount, itemHeight, isTypingMode, scrollToGlobalIndex]);
+  }, [selectedValue, selectedOriginalIndex, itemCount, itemHeight, isTypingMode]);
 
   // Listen to native scrollend event so momentum / CSS scroll-snap settling always syncs the center item
   useEffect(() => {
@@ -186,6 +219,11 @@ export const WheelPicker: React.FC<WheelPickerProps> = ({
 
     const handleScrollEnd = () => {
       if (isMouseDraggingRef.current) return;
+      if (isProgrammaticScrollRef.current || !hasUserInteractedRef.current) {
+        clearProgrammaticGuard();
+        isScrollingRef.current = false;
+        return;
+      }
       clearProgrammaticGuard();
       isScrollingRef.current = false;
       const res = syncCenterFromScrollTop(el);
@@ -207,6 +245,7 @@ export const WheelPicker: React.FC<WheelPickerProps> = ({
     return () => {
       if (scrollDebounceTimerRef.current) clearTimeout(scrollDebounceTimerRef.current);
       if (programmaticTimerRef.current) clearTimeout(programmaticTimerRef.current);
+      if (postAnimTimerRef.current) clearTimeout(postAnimTimerRef.current);
     };
   }, []);
 
@@ -248,14 +287,7 @@ export const WheelPicker: React.FC<WheelPickerProps> = ({
     const el = containerRef.current;
     if (!el) return;
 
-    if (isProgrammaticScrollRef.current) {
-      // Still keep the visual center synced with physical scrollTop during smooth scroll
-      const nearestGlobalIndex = Math.round(el.scrollTop / itemHeight);
-      const wrappedIndex = ((nearestGlobalIndex % itemCount) + itemCount) % itemCount;
-      const targetItem = effectiveItems[wrappedIndex];
-      if (targetItem) {
-        setActiveCenterValue((prev) => (prev !== targetItem.value ? targetItem.value : prev));
-      }
+    if (isProgrammaticScrollRef.current || !hasUserInteractedRef.current) {
       return;
     }
 
@@ -276,7 +308,16 @@ export const WheelPicker: React.FC<WheelPickerProps> = ({
 
   // User touch / wheel interaction immediately yields control back from any smooth scroll animation
   const handleUserInteractionStart = () => {
+    hasUserInteractedRef.current = true;
+    if (postAnimTimerRef.current) {
+      clearTimeout(postAnimTimerRef.current);
+      postAnimTimerRef.current = null;
+    }
     clearProgrammaticGuard();
+    const el = containerRef.current;
+    if (el && !isMouseDraggingRef.current) {
+      el.style.scrollSnapType = 'y mandatory';
+    }
   };
 
   // Desktop mouse drag-to-roll handlers
