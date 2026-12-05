@@ -8,6 +8,7 @@ import {
   getDoc,
   getDocFromServer,
   getFirestore,
+  initializeFirestore,
   runTransaction,
   serverTimestamp,
   setDoc,
@@ -71,6 +72,7 @@ export interface LaunchOfferSyncResult {
 const LAUNCH_OFFER_STORAGE_KEY = 'yaad_launch_offer_v1';
 const LAUNCH_OFFER_DATA_FILE_PATH = 'YAAD/yaad_launch_offer_v1.json';
 const FIREBASE_NETWORK_TIMEOUT_MS = 4500;
+const FIREBASE_USER_ACTION_TIMEOUT_MS = 15000;
 const RECOVERY_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 
 let cachedFirebaseServices: {
@@ -430,6 +432,43 @@ function resolveFirebaseConfig(): {
   return null;
 }
 
+function initFirebaseServicesFromConfig(cfg: {
+  apiKey: string;
+  projectId: string;
+  authDomain?: string;
+  appId?: string;
+  storageBucket?: string;
+  messagingSenderId?: string;
+  firestoreDatabaseId?: string;
+}): {
+  app: FirebaseApp;
+  auth: Auth;
+  db: Firestore;
+} | null {
+  try {
+    const app = getApps().length > 0 ? getApp() : initializeApp(cfg);
+    const auth = getAuth(app);
+    let db: Firestore;
+    try {
+      db = cfg.firestoreDatabaseId
+        ? initializeFirestore(
+            app,
+            { experimentalAutoDetectLongPolling: true },
+            cfg.firestoreDatabaseId
+          )
+        : initializeFirestore(app, { experimentalAutoDetectLongPolling: true });
+    } catch {
+      db = cfg.firestoreDatabaseId
+        ? getFirestore(app, cfg.firestoreDatabaseId)
+        : getFirestore(app);
+    }
+    cachedFirebaseServices = { app, auth, db };
+    return cachedFirebaseServices;
+  } catch {
+    return null;
+  }
+}
+
 function getFirebaseLaunchServices(): {
   app: FirebaseApp;
   auth: Auth;
@@ -438,18 +477,66 @@ function getFirebaseLaunchServices(): {
   if (cachedFirebaseServices) return cachedFirebaseServices;
   const cfg = resolveFirebaseConfig();
   if (!cfg) return null;
+  return initFirebaseServicesFromConfig(cfg);
+}
 
-  try {
-    const app = getApps().length > 0 ? getApp() : initializeApp(cfg);
-    const auth = getAuth(app);
-    const db = cfg.firestoreDatabaseId
-      ? getFirestore(app, cfg.firestoreDatabaseId)
-      : getFirestore(app);
-    cachedFirebaseServices = { app, auth, db };
-    return cachedFirebaseServices;
-  } catch {
+async function getFirebaseLaunchServicesAsync(): Promise<{
+  app: FirebaseApp;
+  auth: Auth;
+  db: Firestore;
+} | null> {
+  const syncServices = getFirebaseLaunchServices();
+  if (syncServices) return syncServices;
+
+  // On web hosting (Node/Express server), fall back to /api/firebase-config if Vite env vars were not bundled
+  if (isNative() || typeof window === 'undefined' || typeof fetch !== 'function') {
     return null;
   }
+  try {
+    const res = await withTimeout(fetch('/api/firebase-config'), 3500);
+    if (!res.ok) return null;
+    const data = await res.json();
+    const cfg = data?.config;
+    if (data?.ok && isValidFirebaseApiKey(cfg?.apiKey) && cfg?.projectId) {
+      return initFirebaseServicesFromConfig({
+        apiKey: String(cfg.apiKey).trim(),
+        projectId: String(cfg.projectId).trim(),
+        authDomain: cfg.authDomain || `${cfg.projectId}.firebaseapp.com`,
+        appId: cfg.appId,
+        storageBucket: cfg.storageBucket,
+        messagingSenderId: cfg.messagingSenderId,
+        firestoreDatabaseId: cfg.firestoreDatabaseId,
+      });
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+function extractFirebaseErrorInfo(error: unknown): {
+  code: string;
+  message: string;
+  isTimeout: boolean;
+  isPermissionDenied: boolean;
+} {
+  const anyErr = error as { code?: unknown; message?: unknown } | null;
+  const rawCode = typeof anyErr?.code === 'string' ? anyErr.code.trim() : '';
+  const msg = error instanceof Error ? error.message : String(error || '');
+  const lower = `${rawCode} ${msg}`.toLowerCase();
+  const isTimeout = msg.includes('FIREBASE_NETWORK_TIMEOUT') || lower.includes('deadline-exceeded');
+  const isPermissionDenied =
+    lower.includes('permission-denied') ||
+    lower.includes('missing or insufficient permissions') ||
+    lower.includes('unauthenticated') ||
+    lower.includes('auth/operation-not-allowed');
+  const detailCode = rawCode || (isTimeout ? 'timeout' : isPermissionDenied ? 'permission-denied' : '');
+  return {
+    code: detailCode,
+    message: msg,
+    isTimeout,
+    isPermissionDenied,
+  };
 }
 
 export function handleFirestoreError(
@@ -575,7 +662,14 @@ export async function recoverLaunchOfferWithCode(
   rawCodeInput: string
 ): Promise<{
   ok: boolean;
-  errorCode?: 'INVALID_FORMAT' | 'UNCONFIGURED' | 'NOT_FOUND_OR_USED' | 'NETWORK_ERROR';
+  errorCode?:
+    | 'INVALID_FORMAT'
+    | 'UNCONFIGURED'
+    | 'NOT_FOUND_OR_USED'
+    | 'PERMISSION_DENIED'
+    | 'TIMEOUT'
+    | 'NETWORK_ERROR';
+  errorDetail?: string;
   assignment?: LaunchOfferAssignment;
 }> {
   const normalizedOldCode = normalizeRecoveryCode(rawCodeInput);
@@ -583,7 +677,7 @@ export async function recoverLaunchOfferWithCode(
     return { ok: false, errorCode: 'INVALID_FORMAT' };
   }
 
-  const services = getFirebaseLaunchServices();
+  const services = await getFirebaseLaunchServicesAsync();
   if (!services) {
     return { ok: false, errorCode: 'UNCONFIGURED' };
   }
@@ -592,11 +686,11 @@ export async function recoverLaunchOfferWithCode(
     const { auth, db } = services;
     let currentUser = auth.currentUser;
     if (!currentUser) {
-      const cred = await withTimeout(signInAnonymously(auth), FIREBASE_NETWORK_TIMEOUT_MS);
+      const cred = await withTimeout(signInAnonymously(auth), FIREBASE_USER_ACTION_TIMEOUT_MS);
       currentUser = cred.user;
     }
     if (!currentUser?.uid) {
-      return { ok: false, errorCode: 'NETWORK_ERROR' };
+      return { ok: false, errorCode: 'NETWORK_ERROR', errorDetail: 'auth-uid-missing' };
     }
 
     const newUid = currentUser.uid;
@@ -664,7 +758,7 @@ export async function recoverLaunchOfferWithCode(
           ...(giftIssuedHash ? { giftIssuedHash } : {}),
         } satisfies LaunchOfferAssignment;
       }),
-      FIREBASE_NETWORK_TIMEOUT_MS
+      FIREBASE_USER_ACTION_TIMEOUT_MS
     );
 
     writeLocalLaunchOffer(recoveredAssignment);
@@ -675,11 +769,17 @@ export async function recoverLaunchOfferWithCode(
       assignment: recoveredAssignment,
     };
   } catch (error) {
-    const msg = error instanceof Error ? error.message : String(error);
-    if (msg.includes('RECOVERY_NOT_FOUND_OR_USED')) {
+    const info = extractFirebaseErrorInfo(error);
+    if (info.message.includes('RECOVERY_NOT_FOUND_OR_USED')) {
       return { ok: false, errorCode: 'NOT_FOUND_OR_USED' };
     }
-    return { ok: false, errorCode: 'NETWORK_ERROR' };
+    if (info.isPermissionDenied) {
+      return { ok: false, errorCode: 'PERMISSION_DENIED', errorDetail: info.code || undefined };
+    }
+    if (info.isTimeout) {
+      return { ok: false, errorCode: 'TIMEOUT', errorDetail: info.code || 'timeout' };
+    }
+    return { ok: false, errorCode: 'NETWORK_ERROR', errorDetail: info.code || undefined };
   }
 }
 
@@ -694,10 +794,14 @@ export async function issuePioneerGiftInvite(): Promise<{
   alreadyIssued?: boolean;
   errorCode?:
     | 'NOT_PIONEER'
+    | 'PIONEER_CLAIM_MISSING'
     | 'RECIPIENT_CANNOT_GIFT'
     | 'ALREADY_ISSUED_ELSEWHERE'
     | 'UNCONFIGURED'
+    | 'PERMISSION_DENIED'
+    | 'TIMEOUT'
     | 'NETWORK_ERROR';
+  errorDetail?: string;
   assignment?: LaunchOfferAssignment;
 }> {
   const local = readLocalLaunchOfferSync();
@@ -725,7 +829,7 @@ export async function issuePioneerGiftInvite(): Promise<{
     return { ok: false, errorCode: 'ALREADY_ISSUED_ELSEWHERE', assignment: current };
   }
 
-  const services = getFirebaseLaunchServices();
+  const services = await getFirebaseLaunchServicesAsync();
   if (!services) {
     return { ok: false, errorCode: 'UNCONFIGURED' };
   }
@@ -734,11 +838,11 @@ export async function issuePioneerGiftInvite(): Promise<{
     const { auth, db } = services;
     let currentUser = auth.currentUser;
     if (!currentUser) {
-      const cred = await withTimeout(signInAnonymously(auth), FIREBASE_NETWORK_TIMEOUT_MS);
+      const cred = await withTimeout(signInAnonymously(auth), FIREBASE_USER_ACTION_TIMEOUT_MS);
       currentUser = cred.user;
     }
     if (!currentUser?.uid) {
-      return { ok: false, errorCode: 'NETWORK_ERROR' };
+      return { ok: false, errorCode: 'NETWORK_ERROR', errorDetail: 'auth-uid-missing' };
     }
 
     const uid = currentUser.uid;
@@ -779,7 +883,7 @@ export async function issuePioneerGiftInvite(): Promise<{
           giftIssuedAt: serverTimestamp(),
         });
       }),
-      FIREBASE_NETWORK_TIMEOUT_MS
+      FIREBASE_USER_ACTION_TIMEOUT_MS
     );
 
     const updated: LaunchOfferAssignment = {
@@ -801,17 +905,26 @@ export async function issuePioneerGiftInvite(): Promise<{
       assignment: updated,
     };
   } catch (error) {
-    const msg = error instanceof Error ? error.message : String(error);
-    if (msg.includes('RECIPIENT_CANNOT_GIFT')) {
+    const info = extractFirebaseErrorInfo(error);
+    if (info.message.includes('RECIPIENT_CANNOT_GIFT')) {
       return { ok: false, errorCode: 'RECIPIENT_CANNOT_GIFT' };
     }
-    if (msg.includes('ALREADY_ISSUED_ELSEWHERE')) {
+    if (info.message.includes('ALREADY_ISSUED_ELSEWHERE')) {
       return { ok: false, errorCode: 'ALREADY_ISSUED_ELSEWHERE' };
     }
-    if (msg.includes('NOT_PIONEER') || msg.includes('PIONEER_CLAIM_MISSING')) {
+    if (info.message.includes('PIONEER_CLAIM_MISSING')) {
+      return { ok: false, errorCode: 'PIONEER_CLAIM_MISSING' };
+    }
+    if (info.message.includes('NOT_PIONEER')) {
       return { ok: false, errorCode: 'NOT_PIONEER' };
     }
-    return { ok: false, errorCode: 'NETWORK_ERROR' };
+    if (info.isPermissionDenied) {
+      return { ok: false, errorCode: 'PERMISSION_DENIED', errorDetail: info.code || undefined };
+    }
+    if (info.isTimeout) {
+      return { ok: false, errorCode: 'TIMEOUT', errorDetail: info.code || 'timeout' };
+    }
+    return { ok: false, errorCode: 'NETWORK_ERROR', errorDetail: info.code || undefined };
   }
 }
 
@@ -870,7 +983,10 @@ export async function redeemGiftInviteCode(
     | 'NOT_FOUND_OR_USED'
     | 'SELF_REDEEM'
     | 'ALREADY_HAS_GIFT_OR_PIONEER'
+    | 'PERMISSION_DENIED'
+    | 'TIMEOUT'
     | 'NETWORK_ERROR';
+  errorDetail?: string;
   assignment?: LaunchOfferAssignment;
 }> {
   const normalizedCode = normalizeGiftCode(rawCodeInput);
@@ -885,7 +1001,7 @@ export async function redeemGiftInviteCode(
     return { ok: false, errorCode: 'ALREADY_HAS_GIFT_OR_PIONEER' };
   }
 
-  const services = getFirebaseLaunchServices();
+  const services = await getFirebaseLaunchServicesAsync();
   if (!services) {
     return { ok: false, errorCode: 'UNCONFIGURED' };
   }
@@ -894,11 +1010,11 @@ export async function redeemGiftInviteCode(
     const { auth, db } = services;
     let currentUser = auth.currentUser;
     if (!currentUser) {
-      const cred = await withTimeout(signInAnonymously(auth), FIREBASE_NETWORK_TIMEOUT_MS);
+      const cred = await withTimeout(signInAnonymously(auth), FIREBASE_USER_ACTION_TIMEOUT_MS);
       currentUser = cred.user;
     }
     if (!currentUser?.uid) {
-      return { ok: false, errorCode: 'NETWORK_ERROR' };
+      return { ok: false, errorCode: 'NETWORK_ERROR', errorDetail: 'auth-uid-missing' };
     }
 
     const uid = currentUser.uid;
@@ -970,7 +1086,7 @@ export async function redeemGiftInviteCode(
           recoveryCode,
         } satisfies LaunchOfferAssignment;
       }),
-      FIREBASE_NETWORK_TIMEOUT_MS
+      FIREBASE_USER_ACTION_TIMEOUT_MS
     );
 
     writeLocalLaunchOffer(redeemedAssignment);
@@ -981,17 +1097,23 @@ export async function redeemGiftInviteCode(
       assignment: redeemedAssignment,
     };
   } catch (error) {
-    const msg = error instanceof Error ? error.message : String(error);
-    if (msg.includes('GIFT_NOT_FOUND_OR_USED')) {
+    const info = extractFirebaseErrorInfo(error);
+    if (info.message.includes('GIFT_NOT_FOUND_OR_USED')) {
       return { ok: false, errorCode: 'NOT_FOUND_OR_USED' };
     }
-    if (msg.includes('GIFT_SELF_REDEEM')) {
+    if (info.message.includes('GIFT_SELF_REDEEM')) {
       return { ok: false, errorCode: 'SELF_REDEEM' };
     }
-    if (msg.includes('ALREADY_HAS_GIFT_OR_PIONEER')) {
+    if (info.message.includes('ALREADY_HAS_GIFT_OR_PIONEER')) {
       return { ok: false, errorCode: 'ALREADY_HAS_GIFT_OR_PIONEER' };
     }
-    return { ok: false, errorCode: 'NETWORK_ERROR' };
+    if (info.isPermissionDenied) {
+      return { ok: false, errorCode: 'PERMISSION_DENIED', errorDetail: info.code || undefined };
+    }
+    if (info.isTimeout) {
+      return { ok: false, errorCode: 'TIMEOUT', errorDetail: info.code || 'timeout' };
+    }
+    return { ok: false, errorCode: 'NETWORK_ERROR', errorDetail: info.code || undefined };
   }
 }
 

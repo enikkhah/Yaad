@@ -268,6 +268,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             : 'Your one-time gift code & link is ready to share with one friend!'
         );
       } else {
+        const detailSuffix = res.errorDetail ? ` (${res.errorDetail})` : '';
         setGiftErrorMessage(
           res.errorCode === 'RECIPIENT_CANNOT_GIFT'
             ? isFa
@@ -277,9 +278,29 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             ? isFa
               ? 'سهمیه ۱ هدیه این حساب قبلاً صادر شده است.'
               : 'Your single gift quota has already been issued.'
+            : res.errorCode === 'UNCONFIGURED'
+            ? isFa
+              ? 'تنظیمات سرویس فایربیس در این نسخه از برنامه تعریف نشده است.'
+              : 'Firebase configuration is missing in this build.'
+            : res.errorCode === 'PERMISSION_DENIED'
+            ? isFa
+              ? `دسترسی سرور برای ثبت کد هدیه رد شد؛ قوانین Firestore پروژه فایربیس نیاز به بروزرسانی دارد.${detailSuffix}`
+              : `Server permission denied when creating gift invite (update Firestore rules).${detailSuffix}`
+            : res.errorCode === 'PIONEER_CLAIM_MISSING'
+            ? isFa
+              ? 'رکورد سهمیه پیشتاز برای نشست فعلی روی سرور پیدا نشد. در صورت نصب مجدد یا تغییر دستگاه از کد بازیابی استفاده کنید.'
+              : 'Pioneer claim record was not found on the server for this device session.'
+            : res.errorCode === 'NOT_PIONEER'
+            ? isFa
+              ? 'این حساب دارای سهمیه پیشتاز معتبر برای ساخت کد هدیه نیست.'
+              : 'This account does not have an eligible pioneer gift quota.'
+            : res.errorCode === 'TIMEOUT'
+            ? isFa
+              ? 'ارتباط با سرور فایربیس زمان‌بر شد (Timeout). در صورت محدودیت شبکه یا فیلترینگ، وضعیت اتصال یا VPN را بررسی کرده و دوباره تلاش کنید.'
+              : 'Request to Firebase timed out. Please check your connection or VPN and try again.'
             : isFa
-            ? 'برای ساخت کد هدیه یک‌بارمصرف، اتصال اینترنت را بررسی کنید و دوباره تلاش کنید.'
-            : 'Could not generate gift code. Please check your internet connection.'
+            ? `برای ساخت کد هدیه یک‌بارمصرف، اتصال اینترنت یا دسترسی به سرور فایربیس را بررسی کنید و دوباره تلاش کنید.${detailSuffix}`
+            : `Could not generate gift code. Please check your internet or Firebase server access.${detailSuffix}`
         );
       }
     } finally {

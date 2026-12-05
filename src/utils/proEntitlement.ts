@@ -566,9 +566,10 @@ export async function recoverLaunchOfferGiftByCode(
   const res = await recoverLaunchOfferWithCode(rawCode);
   if (!res.ok || !res.assignment) {
     const state = await reconcileProEntitlement({ language, skipStoreQuery: true });
+    const detailSuffix = res.errorDetail ? ` (${res.errorDetail})` : '';
     let errorMessage = isFa
-      ? 'بازیابی هدیه انجام نشد. اتصال اینترنت را بررسی کنید.'
-      : 'Could not recover gift. Please check your connection.';
+      ? `بازیابی هدیه انجام نشد. اتصال اینترنت یا دسترسی به سرور فایربیس را بررسی کنید.${detailSuffix}`
+      : `Could not recover gift. Please check your internet or server access.${detailSuffix}`;
     if (res.errorCode === 'INVALID_FORMAT') {
       errorMessage = isFa
         ? 'فرمت کد بازیابی نامعتبر است. کد باید به صورت YAAD-XXXX-XXXX-XXXX باشد.'
@@ -577,6 +578,18 @@ export async function recoverLaunchOfferGiftByCode(
       errorMessage = isFa
         ? 'این کد بازیابی نامعتبر است یا قبلاً یک بار استفاده شده است.'
         : 'This recovery code is invalid or has already been used.';
+    } else if (res.errorCode === 'UNCONFIGURED') {
+      errorMessage = isFa
+        ? 'تنظیمات سرویس فایربیس در این نسخه از برنامه تعریف نشده است.'
+        : 'Firebase configuration is missing in this build.';
+    } else if (res.errorCode === 'PERMISSION_DENIED') {
+      errorMessage = isFa
+        ? `دسترسی سرور برای بازیابی رد شد؛ قوانین Firestore پروژه فایربیس نیاز به بروزرسانی دارد.${detailSuffix}`
+        : `Server permission denied while recovering gift.${detailSuffix}`;
+    } else if (res.errorCode === 'TIMEOUT') {
+      errorMessage = isFa
+        ? 'ارتباط با سرور فایربیس زمان‌بر شد (Timeout). وضعیت اتصال یا VPN را بررسی کرده و دوباره تلاش کنید.'
+        : 'Connection to Firebase timed out. Please check your network or VPN and try again.';
     }
     return {
       recovered: false,
@@ -617,9 +630,10 @@ export async function redeemFriendGiftCode(
   const res = await redeemGiftInviteCode(rawCode);
   if (!res.ok || !res.assignment) {
     const state = await reconcileProEntitlement({ language, skipStoreQuery: true });
+    const detailSuffix = res.errorDetail ? ` (${res.errorDetail})` : '';
     let errorMessage = isFa
-      ? 'فعالسازی کد هدیه انجام نشد. اتصال اینترنت را بررسی کنید.'
-      : 'Could not redeem gift code. Please check your internet connection.';
+      ? `فعالسازی کد هدیه انجام نشد. اتصال اینترنت یا دسترسی به سرور فایربیس را بررسی کنید.${detailSuffix}`
+      : `Could not redeem gift code. Please check your internet or server access.${detailSuffix}`;
     if (res.errorCode === 'INVALID_FORMAT') {
       errorMessage = isFa
         ? 'فرمت کد هدیه نامعتبر است. کد باید به صورت YAAD-GIFT-XXXX-XXXX-XXXX باشد.'
@@ -636,6 +650,18 @@ export async function redeemFriendGiftCode(
       errorMessage = isFa
         ? 'شما هم‌اکنون دارای اشتراک هدیه یا سهمیه پیشتاز هستید و نیازی به استفاده از این کد ندارید.'
         : 'You already have an active pioneer or gifted Pro entitlement.';
+    } else if (res.errorCode === 'UNCONFIGURED') {
+      errorMessage = isFa
+        ? 'تنظیمات سرویس فایربیس در این نسخه از برنامه تعریف نشده است.'
+        : 'Firebase configuration is missing in this build.';
+    } else if (res.errorCode === 'PERMISSION_DENIED') {
+      errorMessage = isFa
+        ? `دسترسی سرور برای فعال‌سازی کد هدیه رد شد؛ قوانین Firestore پروژه فایربیس نیاز به بروزرسانی دارد.${detailSuffix}`
+        : `Server permission denied while redeeming gift code.${detailSuffix}`;
+    } else if (res.errorCode === 'TIMEOUT') {
+      errorMessage = isFa
+        ? 'ارتباط با سرور فایربیس زمان‌بر شد (Timeout). وضعیت اتصال یا VPN را بررسی کرده و دوباره تلاش کنید.'
+        : 'Connection to Firebase timed out. Please check your network or VPN and try again.';
     }
     return {
       redeemed: false,
