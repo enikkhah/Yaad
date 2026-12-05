@@ -1,5 +1,5 @@
 // Service Worker for YAAD PWA Offline Caching & Installability
-const CACHE_NAME = 'yaad-pwa-cache-v13';
+const CACHE_NAME = 'yaad-pwa-cache-v14';
 
 const PRECACHE_ASSETS = [
   '/',
@@ -9,11 +9,7 @@ const PRECACHE_ASSETS = [
   '/apple-touch-icon.png',
   '/pwa-192x192.png',
   '/pwa-512x512.png',
-  '/pwa-maskable-512x512.png',
-  '/tts/slogan_fa_male.mp3',
-  '/tts/slogan_fa_female.mp3',
-  '/tts/slogan_en_male.mp3',
-  '/tts/slogan_en_female.mp3'
+  '/pwa-maskable-512x512.png'
 ];
 
 self.addEventListener('install', (event) => {

@@ -10,9 +10,21 @@ const pkg = JSON.parse(
   fs.readFileSync(path.resolve(rootDir, 'package.json'), 'utf-8')
 );
 
+function excludeAiStudioScreenshotsPlugin() {
+  return {
+    name: 'exclude-aistudio-screenshots',
+    closeBundle() {
+      const aistudioOut = path.resolve(rootDir, 'dist', 'assets', 'aistudio');
+      if (fs.existsSync(aistudioOut)) {
+        fs.rmSync(aistudioOut, { recursive: true, force: true });
+      }
+    },
+  };
+}
+
 export default defineConfig(() => {
   return {
-    plugins: [react(), tailwindcss()],
+    plugins: [react(), tailwindcss(), excludeAiStudioScreenshotsPlugin()],
     define: {
       __APP_VERSION__: JSON.stringify(
         (process.env.VITE_APP_VERSION || pkg.version || '1.68.4').trim()
@@ -34,7 +46,6 @@ export default defineConfig(() => {
         'react/jsx-dev-runtime',
         'lucide-react',
         'motion/react',
-        'canvas-confetti',
         '@capacitor/core',
         '@capacitor/app',
         '@capacitor/filesystem',

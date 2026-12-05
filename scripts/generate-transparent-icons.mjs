@@ -366,7 +366,6 @@ const iconTargets = [
   { file: 'public/pwa-512x512.png', size: 512, pad: FRAME_PAD_080 },
   { file: 'public/pwa-maskable-512x512.png', size: 512, pad: 0.18 },
   { file: 'public/pwa-192x192.png', size: 192, pad: FRAME_PAD_080 },
-  { file: 'public/pwa-maskable-192x192.png', size: 192, pad: 0.18 },
   { file: 'public/apple-touch-icon.png', size: 180, pad: FRAME_PAD_080 },
 ];
 
