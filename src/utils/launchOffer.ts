@@ -74,11 +74,13 @@ export type LaunchOfferStatus =
 export interface LaunchOfferSyncResult {
   status: LaunchOfferStatus;
   assignment: LaunchOfferAssignment | null;
+  errorCode?: 'TIMEOUT' | 'PERMISSION_DENIED' | 'NETWORK_ERROR' | 'UNCONFIGURED';
+  errorDetail?: string;
 }
 
 const LAUNCH_OFFER_STORAGE_KEY = 'yaad_launch_offer_v1';
 const LAUNCH_OFFER_DATA_FILE_PATH = 'YAAD/yaad_launch_offer_v1.json';
-const FIREBASE_NETWORK_TIMEOUT_MS = 4500;
+const FIREBASE_NETWORK_TIMEOUT_MS = 15000;
 const FIREBASE_USER_ACTION_TIMEOUT_MS = 15000;
 const RECOVERY_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 
@@ -1245,6 +1247,7 @@ export async function syncLaunchOfferAssignment(): Promise<LaunchOfferSyncResult
     return {
       status: 'unconfigured',
       assignment: null,
+      errorCode: 'UNCONFIGURED',
     };
   }
 
@@ -1257,14 +1260,19 @@ export async function syncLaunchOfferAssignment(): Promise<LaunchOfferSyncResult
       const { auth, db } = services;
       void testConnectionNonBlocking(db);
 
-      // 2. Ensure Anonymous Auth session (with strict timeout for restricted networks)
+      // 2. Ensure Anonymous Auth session (with timeout suitable for mobile networks)
       let currentUser = auth.currentUser;
       if (!currentUser) {
         const cred = await withTimeout(signInAnonymously(auth), FIREBASE_NETWORK_TIMEOUT_MS);
         currentUser = cred.user;
       }
       if (!currentUser?.uid) {
-        return { status: 'pending_network', assignment: null };
+        return {
+          status: 'pending_network',
+          assignment: null,
+          errorCode: 'NETWORK_ERROR',
+          errorDetail: 'auth-uid-missing',
+        };
       }
 
       const uid = currentUser.uid;
@@ -1397,21 +1405,34 @@ export async function syncLaunchOfferAssignment(): Promise<LaunchOfferSyncResult
         assignment: assigned,
       };
     } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
-      if (
-        msg.toLowerCase().includes('Missing or insufficient permissions'.toLowerCase()) ||
-        msg.toLowerCase().includes('permission-denied')
-      ) {
+      const info = extractFirebaseErrorInfo(error);
+      if (info.isPermissionDenied) {
         try {
           handleFirestoreError(error, OperationType.WRITE, 'launch_offer/counter');
         } catch {
           // Logged structured FirestoreErrorInfo; swallow so UI never crashes
         }
+        return {
+          status: 'pending_network',
+          assignment: null,
+          errorCode: 'PERMISSION_DENIED',
+          errorDetail: info.code || undefined,
+        };
       }
-      // Network timeout or Firebase unreachable without VPN: fall back cleanly to normal pricing
+      if (info.isTimeout) {
+        return {
+          status: 'pending_network',
+          assignment: null,
+          errorCode: 'TIMEOUT',
+          errorDetail: info.code || 'timeout',
+        };
+      }
+      // Network error or Firebase unreachable without VPN: fall back cleanly and report detail
       return {
         status: 'pending_network',
         assignment: null,
+        errorCode: 'NETWORK_ERROR',
+        errorDetail: info.code || undefined,
       };
     } finally {
       inFlightSyncPromise = null;

@@ -96,9 +96,14 @@ export function getNativeInstallerPackage(): string {
   return '';
 }
 
+// Temporary testing flag: allow sideloaded Bazaar/Myket APK builds (e.g. GitHub Actions APK)
+// to test the Pioneer Launch Offer flow without requiring installation through the store app.
+export const TEMPORARY_ALLOW_SIDELOADED_STORE_BUILD = true;
+
 /**
- * Returns true ONLY when running natively on Android AND installed directly via
- * Cafe Bazaar (`com.farsitel.bazaar`) or Myket (`ir.mservices.market`), NOT sideloaded APKs or Web.
+ * Returns true when running natively on an Android store build (`bazaar` or `myket`).
+ * When TEMPORARY_ALLOW_SIDELOADED_STORE_BUILD is false, requires direct install from
+ * Cafe Bazaar (`com.farsitel.bazaar`) or Myket (`ir.mservices.market`).
  */
 export function isOfficialStoreInstall(store: StoreTarget = getStoreTarget()): boolean {
   try {
@@ -107,6 +112,7 @@ export function isOfficialStoreInstall(store: StoreTarget = getStoreTarget()): b
     return false;
   }
   if (store !== 'bazaar' && store !== 'myket') return false;
+  if (TEMPORARY_ALLOW_SIDELOADED_STORE_BUILD) return true;
   const installer = getNativeInstallerPackage();
   return (
     installer === OFFICIAL_STORE_INSTALLER_PACKAGES.BAZAAR ||

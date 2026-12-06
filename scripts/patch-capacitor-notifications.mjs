@@ -17054,11 +17054,14 @@ class YaadGeofenceService : Service(), LocationListener {
                     val info = pm.getInstallSourceInfo(pkg)
                     val installing = info.installingPackageName?.trim() ?: ""
                     val initiating = info.initiatingPackageName?.trim() ?: ""
+                    val originating = info.originatingPackageName?.trim() ?: ""
                     when {
                         installing == "com.farsitel.bazaar" || installing == "ir.mservices.market" -> installing
                         initiating == "com.farsitel.bazaar" || initiating == "ir.mservices.market" -> initiating
+                        originating == "com.farsitel.bazaar" || originating == "ir.mservices.market" -> originating
                         installing.isNotEmpty() -> installing
-                        else -> initiating
+                        initiating.isNotEmpty() -> initiating
+                        else -> originating
                     }
                 } else {
                     @Suppress("DEPRECATION")

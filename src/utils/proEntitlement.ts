@@ -23,6 +23,7 @@ import {
   ensureRecoveryCodeSyncedToServer,
   LaunchOfferAssignment,
   LaunchOfferStatus,
+  LaunchOfferSyncResult,
   markLaunchOfferGiftClaimed,
   readLocalLaunchOfferSync,
   recoverLaunchOfferWithCode,
@@ -85,6 +86,8 @@ export interface ProEntitlementState {
   lastSyncedAt: number | null;
   launchOffer: LaunchOfferAssignment | null;
   launchOfferStatus: LaunchOfferStatus;
+  launchOfferErrorCode?: LaunchOfferSyncResult['errorCode'];
+  launchOfferErrorDetail?: string;
   isPioneer: boolean;
   isGiftRecipient: boolean;
 }
@@ -292,7 +295,9 @@ export function buildEntitlementState(
   lastSyncedAt: number | null = null,
   launchOffer: LaunchOfferAssignment | null = null,
   launchOfferStatus: LaunchOfferStatus = 'pending_network',
-  entitlementReady: boolean = true
+  entitlementReady: boolean = true,
+  launchOfferErrorCode?: LaunchOfferSyncResult['errorCode'],
+  launchOfferErrorDetail?: string
 ): ProEntitlementState {
   const store = getStoreTarget();
   const billingConfigured = isBillingConfigured(store);
@@ -325,6 +330,8 @@ export function buildEntitlementState(
       lastSyncedAt,
       launchOffer,
       launchOfferStatus,
+      launchOfferErrorCode,
+      launchOfferErrorDetail,
       isPioneer,
       isGiftRecipient,
     };
@@ -343,6 +350,8 @@ export function buildEntitlementState(
     lastSyncedAt,
     launchOffer,
     launchOfferStatus,
+    launchOfferErrorCode,
+    launchOfferErrorDetail,
     isPioneer,
     isGiftRecipient,
   };
@@ -499,7 +508,9 @@ export async function reconcileProEntitlement(
     syncedAt,
     launchRes.assignment,
     launchRes.status,
-    true
+    true,
+    launchRes.errorCode,
+    launchRes.errorDetail
   );
   await scheduleTrialMilestoneNotifications(
     finalState.trial,
@@ -507,6 +518,12 @@ export async function reconcileProEntitlement(
     options.language || 'fa'
   );
   return finalState;
+}
+
+export async function refreshPioneerEntitlement(
+  language: 'fa' | 'en' = 'fa'
+): Promise<ProEntitlementState> {
+  return reconcileProEntitlement({ language, skipStoreQuery: true });
 }
 
 /**
@@ -925,7 +942,9 @@ export async function restoreProPurchases(
     now,
     launchRes.assignment,
     launchRes.status,
-    true
+    true,
+    launchRes.errorCode,
+    launchRes.errorDetail
   );
   await scheduleTrialMilestoneNotifications(state.trial, state.hasPaidPro, language);
 

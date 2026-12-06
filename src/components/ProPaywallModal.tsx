@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   Check,
@@ -31,6 +31,7 @@ import {
   purchaseProSku,
   recoverLaunchOfferGiftByCode,
   redeemFriendGiftCode,
+  refreshPioneerEntitlement,
   restoreProPurchases,
   syncPendingLaunchRecoveryCode,
 } from '../utils/proEntitlement';
@@ -65,6 +66,7 @@ export const ProPaywallModal: React.FC<ProPaywallModalProps> = ({
   const [isRecoveringGift, setIsRecoveringGift] = useState(false);
   const [isRedeemingFriendGift, setIsRedeemingFriendGift] = useState(false);
   const [isSyncingRecoveryCode, setIsSyncingRecoveryCode] = useState(false);
+  const [isRefreshingPioneer, setIsRefreshingPioneer] = useState(false);
   const [recoveryInput, setRecoveryInput] = useState('');
   const [friendGiftInput, setFriendGiftInput] = useState('');
   const [copiedCode, setCopiedCode] = useState(false);
@@ -73,25 +75,65 @@ export const ProPaywallModal: React.FC<ProPaywallModalProps> = ({
     text: string;
   } | null>(null);
 
+  const launchBatch = entitlement.launchOffer?.batch ?? null;
+  const launchUserNumber = entitlement.launchOffer?.userNumber ?? null;
+  const isGiftRecipient = entitlement.isGiftRecipient;
+  const isPioneer = entitlement.isPioneer;
+  const hasEligibleLaunchGift =
+    (launchBatch === 1 || launchBatch === 2) && Boolean(launchUserNumber);
+  const activeRecoveryCode = entitlement.launchOffer?.recoveryCode || null;
+
+  const hasAutoRefreshedOnOpenRef = useRef(false);
+  const onEntitlementUpdatedRef = useRef(onEntitlementUpdated);
+  onEntitlementUpdatedRef.current = onEntitlementUpdated;
+  const onConsumeInitialGiftCodeRef = useRef(onConsumeInitialGiftCode);
+  onConsumeInitialGiftCodeRef.current = onConsumeInitialGiftCode;
+
   useEffect(() => {
     if (!isOpen) {
+      hasAutoRefreshedOnOpenRef.current = false;
       setFeedback(null);
       setBusySku(null);
       setIsClaimingGift(false);
       setIsRestoring(false);
       setIsRecoveringGift(false);
       setIsRedeemingFriendGift(false);
+      setIsRefreshingPioneer(false);
       setCopiedCode(false);
       return;
     }
 
     if (initialGiftCode && initialGiftCode.trim()) {
       setFriendGiftInput(initialGiftCode.trim());
-      onConsumeInitialGiftCode?.();
+      onConsumeInitialGiftCodeRef.current?.();
+    }
+
+    let mounted = true;
+
+    if (
+      !hasAutoRefreshedOnOpenRef.current &&
+      !hasEligibleLaunchGift &&
+      !entitlement.hasPaidPro &&
+      entitlement.launchOfferStatus !== 'closed' &&
+      entitlement.launchOfferStatus !== 'store_only'
+    ) {
+      hasAutoRefreshedOnOpenRef.current = true;
+      setIsRefreshingPioneer(true);
+      refreshPioneerEntitlement(language)
+        .then((nextState) => {
+          if (mounted) {
+            onEntitlementUpdatedRef.current(nextState);
+          }
+        })
+        .catch(() => {})
+        .finally(() => {
+          if (mounted) {
+            setIsRefreshingPioneer(false);
+          }
+        });
     }
 
     if (entitlement.billingConfigured) {
-      let mounted = true;
       fetchStoreSkuPrices()
         .then((list) => {
           if (!mounted || !Array.isArray(list)) return;
@@ -102,20 +144,22 @@ export const ProPaywallModal: React.FC<ProPaywallModalProps> = ({
           setSkuPrices(map);
         })
         .catch(() => {});
-      return () => {
-        mounted = false;
-      };
     }
-  }, [isOpen, entitlement.billingConfigured, initialGiftCode, onConsumeInitialGiftCode]);
+
+    return () => {
+      mounted = false;
+    };
+  }, [
+    isOpen,
+    entitlement.billingConfigured,
+    entitlement.hasPaidPro,
+    entitlement.launchOfferStatus,
+    hasEligibleLaunchGift,
+    initialGiftCode,
+    language,
+  ]);
 
   const storeName = getStoreDisplayName(entitlement.store, isFa);
-  const launchBatch = entitlement.launchOffer?.batch ?? null;
-  const launchUserNumber = entitlement.launchOffer?.userNumber ?? null;
-  const isGiftRecipient = entitlement.isGiftRecipient;
-  const isPioneer = entitlement.isPioneer;
-  const hasEligibleLaunchGift =
-    (launchBatch === 1 || launchBatch === 2) && Boolean(launchUserNumber);
-  const activeRecoveryCode = entitlement.launchOffer?.recoveryCode || null;
 
   const handleCopyRecoveryCode = async (code: string) => {
     try {
@@ -146,6 +190,42 @@ export const ProPaywallModal: React.FC<ProPaywallModalProps> = ({
       });
     } finally {
       setIsSyncingRecoveryCode(false);
+    }
+  };
+
+  const handleRefreshPioneerStatus = async () => {
+    if (
+      isRefreshingPioneer ||
+      isClaimingGift ||
+      busySku ||
+      isRestoring ||
+      isRecoveringGift ||
+      isRedeemingFriendGift
+    ) {
+      return;
+    }
+    setIsRefreshingPioneer(true);
+    setFeedback(null);
+    try {
+      const next = await refreshPioneerEntitlement(language);
+      onEntitlementUpdated(next);
+      if ((next.launchOffer?.batch === 1 || next.launchOffer?.batch === 2) && next.launchOffer?.userNumber) {
+        setFeedback({
+          type: 'success',
+          text: isFa
+            ? `سهمیه پیشتاز دریافت شد: شما نفر ${toPersianDigits(next.launchOffer.userNumber)} لیست پیشتاز هستید.`
+            : `Pioneer slot assigned: User #${next.launchOffer.userNumber}.`,
+        });
+      } else if (next.launchOfferStatus === 'closed') {
+        setFeedback({
+          type: 'info',
+          text: isFa
+            ? 'ظرفیت ۷۳۰ نفره جشنواره پیشتاز تکمیل شده است.'
+            : 'The 730-user pioneer launch offer quota is full.',
+        });
+      }
+    } finally {
+      setIsRefreshingPioneer(false);
     }
   };
 
@@ -641,6 +721,88 @@ export const ProPaywallModal: React.FC<ProPaywallModalProps> = ({
                       {isFa
                         ? 'سهمیه خودکار پیشتاز فقط در نصب مستقیم از کافه‌بازار یا مایکت فعال می‌شود. اگر کد هدیه دوستی یا کد بازیابی شخصی دارید، از کادرهای پایین همین صفحه وارد کنید.'
                         : 'Automatic pioneer quota is only allocated for installs from Cafe Bazaar or Myket. If you have a gift or recovery code, enter it below.'}
+                    </p>
+                  </div>
+                )}
+
+              {!hasEligibleLaunchGift &&
+                !entitlement.hasPaidPro &&
+                isRefreshingPioneer && (
+                  <div className="p-3 rounded-2xl bg-indigo-950/35 border border-indigo-500/35 flex items-center gap-2.5">
+                    <RefreshCw className="w-4 h-4 text-indigo-300 shrink-0 animate-spin" />
+                    <p className="text-[11px] text-indigo-100 leading-relaxed font-bold">
+                      {isFa
+                        ? 'در حال استعلام وضعیت سهمیه پیشتاز از سرور...'
+                        : 'Checking pioneer quota status with server...'}
+                    </p>
+                  </div>
+                )}
+
+              {!hasEligibleLaunchGift &&
+                !entitlement.hasPaidPro &&
+                !isRefreshingPioneer &&
+                entitlement.launchOfferStatus === 'pending_network' && (
+                  <div className="p-3 rounded-2xl bg-amber-950/30 border border-amber-500/35 space-y-2.5">
+                    <div className="flex items-start gap-2.5">
+                      <Gift className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
+                      <p className="text-[11px] text-amber-100 leading-relaxed">
+                        {entitlement.launchOfferErrorCode === 'PERMISSION_DENIED'
+                          ? isFa
+                            ? `سرور اجازه ثبت سهمیه پیشتاز را نداد (${entitlement.launchOfferErrorDetail || 'permission-denied'}). قوانین Firestore یا پروژه فایربیس را بررسی کنید.`
+                            : `Server denied pioneer registration (${entitlement.launchOfferErrorDetail || 'permission-denied'}).`
+                          : entitlement.launchOfferErrorCode === 'TIMEOUT'
+                          ? isFa
+                            ? 'بررسی سهمیه پیشتاز زمان‌بر شد (Timeout). لطفاً اینترنت یا در صورت نیاز VPN را بررسی کرده و دوباره تلاش کنید.'
+                            : 'Checking pioneer quota timed out. Please check your internet or VPN and retry.'
+                          : isFa
+                          ? `ارتباط با سرور سهمیه پیشتاز برقرار نشد${
+                              entitlement.launchOfferErrorDetail
+                                ? ` (${entitlement.launchOfferErrorDetail})`
+                                : ''
+                            }. اینترنت یا در صورت نیاز VPN را بررسی کرده و دوباره تلاش کنید.`
+                          : `Could not reach pioneer quota server${
+                              entitlement.launchOfferErrorDetail
+                                ? ` (${entitlement.launchOfferErrorDetail})`
+                                : ''
+                            }. Check your internet or VPN and retry.`}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleRefreshPioneerStatus}
+                      disabled={isRefreshingPioneer}
+                      className="w-full min-h-[38px] px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/45 text-amber-200 font-black text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingPioneer ? 'animate-spin' : ''}`} />
+                      <span>
+                        {isFa ? 'بررسی مجدد سهمیه پیشتاز' : 'Retry Pioneer Quota Check'}
+                      </span>
+                    </button>
+                  </div>
+                )}
+
+              {!hasEligibleLaunchGift &&
+                !entitlement.hasPaidPro &&
+                entitlement.launchOfferStatus === 'unconfigured' && (
+                  <div className="p-3 rounded-2xl bg-rose-950/35 border border-rose-500/35 flex items-start gap-2.5">
+                    <Store className="w-4 h-4 text-rose-300 shrink-0 mt-0.5" />
+                    <p className="text-[11px] text-rose-200 leading-relaxed">
+                      {isFa
+                        ? 'تنظیمات فایربیس (VITE_FIREBASE_API_KEY / PROJECT_ID) در این بیلد تعریف نشده است و سهمیه پیشتاز قابل استعلام نیست.'
+                        : 'Firebase configuration is missing in this build, so pioneer quota cannot be queried.'}
+                    </p>
+                  </div>
+                )}
+
+              {!hasEligibleLaunchGift &&
+                !entitlement.hasPaidPro &&
+                entitlement.launchOfferStatus === 'closed' && (
+                  <div className="p-3 rounded-2xl bg-stone-950/80 border border-stone-800 flex items-start gap-2.5">
+                    <Gift className="w-4 h-4 text-stone-400 shrink-0 mt-0.5" />
+                    <p className="text-[11px] text-stone-300 leading-relaxed">
+                      {isFa
+                        ? 'ظرفیت ۷۳۰ نفره جشنواره پیشتاز در سرور تکمیل شده است. اگر کد هدیه دوستی یا کد بازیابی شخصی دارید از بخش پایین وارد کنید.'
+                        : 'The 730-user pioneer launch quota is full. If you have a gift or recovery code, enter it below.'}
                     </p>
                   </div>
                 )}
