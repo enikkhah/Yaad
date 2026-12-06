@@ -505,10 +505,10 @@ export const ProPaywallModal: React.FC<ProPaywallModalProps> = ({
                   <Crown className="w-5 h-5" />
                 </div>
                 <div className="min-w-0">
-                  <h3 className="font-black text-base text-white truncate">
+                  <h3 className="font-black text-sm sm:text-base text-white leading-snug">
                     {isFa ? 'نسخه حرفه‌ای یاد (YAAD Pro)' : 'YAAD Pro'}
                   </h3>
-                  <p className="text-[11px] text-stone-400 truncate">
+                  <p className="text-[11px] text-stone-400 leading-snug mt-0.5">
                     {!entitlement.entitlementReady
                       ? isFa
                         ? 'در حال بررسی وضعیت اشتراک...'
@@ -673,7 +673,7 @@ export const ProPaywallModal: React.FC<ProPaywallModalProps> = ({
                       </div>
                       <div
                         dir="ltr"
-                        className="px-3 py-2 rounded-lg bg-stone-900 border border-stone-800 text-center font-mono text-sm font-black tracking-wider text-emerald-300 select-all"
+                        className="px-3 py-2 rounded-lg bg-stone-900 border border-stone-800 text-center font-mono text-xs sm:text-sm font-black tracking-wider text-emerald-300 select-all whitespace-nowrap overflow-x-auto"
                       >
                         {activeRecoveryCode}
                       </div>

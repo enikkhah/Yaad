@@ -679,13 +679,13 @@ Myket: https://myket.ir/app/com.yaad.reminder`;
           {/* ========================================================= */}
           {proEntitlement && onOpenProPaywall && (
             <div className="p-3 sm:p-3.5 rounded-2xl border border-amber-500/35 bg-gradient-to-br from-amber-500/10 via-stone-900/90 to-indigo-500/10 space-y-3">
-              <div className="flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5 min-w-0">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-start gap-2.5 min-w-0">
                   <div className="w-9 h-9 rounded-xl bg-amber-500/20 border border-amber-400/40 text-amber-300 flex items-center justify-center shrink-0">
                     <Crown className="w-4.5 h-4.5" />
                   </div>
-                  <div className="min-w-0">
-                    <span className="text-xs sm:text-sm font-black text-white block truncate">
+                  <div className="min-w-0 space-y-0.5">
+                    <span className="text-xs sm:text-sm font-black text-white block leading-snug">
                       {!proEntitlement.entitlementReady
                         ? isFa
                           ? 'نسخه یاد (در حال بررسی...)'
@@ -748,7 +748,7 @@ Myket: https://myket.ir/app/com.yaad.reminder`;
                 <button
                   type="button"
                   onClick={() => onOpenProPaywall()}
-                  className="min-h-[40px] px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 font-black text-xs shrink-0 transition-all active:scale-95 cursor-pointer"
+                  className="w-full sm:w-auto min-h-[40px] px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 font-black text-xs shrink-0 transition-all active:scale-95 cursor-pointer"
                 >
                   {proEntitlement.hasPaidPro
                     ? isFa
@@ -874,15 +874,15 @@ Myket: https://myket.ir/app/com.yaad.reminder`;
                                 isFa ? 'کد هدیه کپی شد.' : 'Gift code copied.'
                               );
                             }}
-                            className="px-2.5 py-1 rounded-lg bg-stone-800 hover:bg-stone-700 text-stone-200 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                            className="shrink-0 whitespace-nowrap px-2.5 py-1 rounded-lg bg-stone-800 hover:bg-stone-700 text-stone-200 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
                           >
-                            <Copy className="w-3 h-3" />
+                            <Copy className="w-3 h-3 shrink-0" />
                             <span>{isFa ? 'کپی کد' : 'Copy Code'}</span>
                           </button>
                         </div>
                         <div
                           dir="ltr"
-                          className="px-3 py-2 rounded-lg bg-stone-900 border border-stone-800 text-center font-mono text-xs sm:text-sm font-black tracking-wider text-amber-300 select-all"
+                          className="px-3 py-2 rounded-lg bg-stone-900 border border-stone-800 text-center font-mono text-xs sm:text-sm font-black tracking-wider text-amber-300 select-all whitespace-nowrap overflow-x-auto"
                         >
                           {issuedCode}
                         </div>
