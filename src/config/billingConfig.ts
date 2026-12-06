@@ -96,13 +96,13 @@ export function getNativeInstallerPackage(): string {
   return '';
 }
 
-// Kept false in production so signed Bazaar/Myket releases work reliably even on OEM ROMs
-// (e.g. Xiaomi/Samsung) whose PackageInstaller strips or delegates installer package names.
-export const REQUIRE_STRICT_STORE_INSTALLER = false;
+// Enforce strict store verification so automatic Pioneer quota is only allocated
+// when installed directly via Cafe Bazaar or Myket (including originatingPackageName on Android 11+).
+export const REQUIRE_STRICT_STORE_INSTALLER = true;
 
 /**
- * Returns true when running natively on a signed Android store build (`bazaar` or `myket`).
- * Excludes Web (`none`) builds and optionally validates installer package when REQUIRE_STRICT_STORE_INSTALLER is true.
+ * Returns true ONLY when running natively on Android AND installed directly via
+ * Cafe Bazaar (`com.farsitel.bazaar`) or Myket (`ir.mservices.market`), NOT sideloaded APKs or Web.
  */
 export function isOfficialStoreInstall(store: StoreTarget = getStoreTarget()): boolean {
   try {
