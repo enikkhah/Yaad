@@ -17044,6 +17044,30 @@ class YaadGeofenceService : Service(), LocationListener {
             }
             openBackgroundLocationSettings()
         }
+
+        @android.webkit.JavascriptInterface
+        fun getInstallerPackageName(): String {
+            return try {
+                val pm = appContext.packageManager
+                val pkg = appContext.packageName
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    val info = pm.getInstallSourceInfo(pkg)
+                    val installing = info.installingPackageName?.trim() ?: ""
+                    val initiating = info.initiatingPackageName?.trim() ?: ""
+                    when {
+                        installing == "com.farsitel.bazaar" || installing == "ir.mservices.market" -> installing
+                        initiating == "com.farsitel.bazaar" || initiating == "ir.mservices.market" -> initiating
+                        installing.isNotEmpty() -> installing
+                        else -> initiating
+                    }
+                } else {
+                    @Suppress("DEPRECATION")
+                    (pm.getInstallerPackageName(pkg) ?: "").trim()
+                }
+            } catch (e: Exception) {
+                ""
+            }
+        }
     }
 }
 `;

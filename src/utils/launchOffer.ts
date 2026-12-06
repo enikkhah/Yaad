@@ -14,6 +14,7 @@ import {
   setDoc,
 } from 'firebase/firestore';
 import {
+  isOfficialStoreInstall,
   LAUNCH_BATCH_1_MAX,
   LAUNCH_BATCH_2_MAX,
   LaunchOfferBatch,
@@ -55,6 +56,7 @@ export interface LaunchOfferAssignment {
   assignedAt: number;
   claimedGift?: boolean;
   recoveryCode?: string; // Format: YAAD-XXXX-XXXX-XXXX (stored locally & in JSON backup; only SHA-256 hash stored in Firestore)
+  recoverySyncedToServer?: boolean; // True once /launch_recovery/{hash} is confirmed present in Firestore
   isGiftRecipient?: boolean; // True when activated via a pioneer's one-time gift invite (cannot re-gift)
   redeemedGiftHash?: string; // SHA-256 hex digest of consumed /gift_invites/{hash}
   giftIssuedCode?: string; // Format: YAAD-GIFT-XXXX-XXXX-XXXX (only for pioneer who issued 1 friend gift)
@@ -62,7 +64,12 @@ export interface LaunchOfferAssignment {
   giftRedeemedByOther?: boolean; // True once the pioneer's friend has redeemed the gift
 }
 
-export type LaunchOfferStatus = 'assigned' | 'closed' | 'pending_network' | 'unconfigured';
+export type LaunchOfferStatus =
+  | 'assigned'
+  | 'closed'
+  | 'pending_network'
+  | 'unconfigured'
+  | 'store_only';
 
 export interface LaunchOfferSyncResult {
   status: LaunchOfferStatus;
@@ -596,6 +603,56 @@ async function testConnectionNonBlocking(db: Firestore): Promise<void> {
   }
 }
 
+async function registerRecoveryCodeOnServer(
+  assignment: LaunchOfferAssignment,
+  recoveryCode: string,
+  timeoutMs: number = FIREBASE_USER_ACTION_TIMEOUT_MS
+): Promise<boolean> {
+  if ((assignment.batch !== 1 && assignment.batch !== 2) || !assignment.userNumber) {
+    return false;
+  }
+  const services = await getFirebaseLaunchServicesAsync();
+  if (!services) return false;
+
+  try {
+    const { auth, db } = services;
+    let currentUser = auth.currentUser;
+    if (!currentUser) {
+      const cred = await withTimeout(signInAnonymously(auth), timeoutMs);
+      currentUser = cred.user;
+    }
+    if (!currentUser?.uid) return false;
+
+    const codeHash = await sha256Hex(recoveryCode);
+    const recoveryRef = doc(db, 'launch_recovery', codeHash);
+
+    // Check if already stored on server first so idempotent retries succeed cleanly
+    try {
+      const existingSnap = await withTimeout(getDoc(recoveryRef), timeoutMs);
+      if (existingSnap.exists()) {
+        return true;
+      }
+    } catch {
+      // Proceed to attempt creation
+    }
+
+    await withTimeout(
+      setDoc(recoveryRef, {
+        uid: currentUser.uid,
+        userNumber: assignment.userNumber,
+        batch: assignment.batch,
+        ...(assignment.isGiftRecipient ? { isGiftRecipient: true } : {}),
+        ...(assignment.giftIssuedHash ? { giftIssuedHash: assignment.giftIssuedHash } : {}),
+        createdAt: serverTimestamp(),
+      }),
+      timeoutMs
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Marks the Launch Offer gift as claimed AND registers a one-time SHA-256 recovery code
  * in `/launch_recovery/{hash}` so the user can restore their gift after uninstall or phone change.
@@ -612,34 +669,9 @@ export async function markLaunchOfferGiftClaimed(): Promise<LaunchOfferAssignmen
     (current.recoveryCode && normalizeRecoveryCode(current.recoveryCode)) ||
     generateLaunchRecoveryCode();
 
-  // Attempt to register the SHA-256 digest in /launch_recovery/{hash}
-  const services = getFirebaseLaunchServices();
-  if (services) {
-    try {
-      const { auth, db } = services;
-      let currentUser = auth.currentUser;
-      if (!currentUser) {
-        const cred = await withTimeout(signInAnonymously(auth), FIREBASE_NETWORK_TIMEOUT_MS);
-        currentUser = cred.user;
-      }
-      if (currentUser?.uid) {
-        const codeHash = await sha256Hex(recoveryCode);
-        const recoveryRef = doc(db, 'launch_recovery', codeHash);
-        await withTimeout(
-          setDoc(recoveryRef, {
-            uid: currentUser.uid,
-            userNumber: current.userNumber,
-            batch: current.batch,
-            ...(current.isGiftRecipient ? { isGiftRecipient: true } : {}),
-            ...(current.giftIssuedHash ? { giftIssuedHash: current.giftIssuedHash } : {}),
-            createdAt: serverTimestamp(),
-          }),
-          FIREBASE_NETWORK_TIMEOUT_MS
-        );
-      }
-    } catch {
-      // Even if network is momentarily slow, keep local claim and recovery code
-    }
+  let synced = Boolean(current.recoveryCode === recoveryCode && current.recoverySyncedToServer);
+  if (!synced) {
+    synced = await registerRecoveryCodeOnServer(current, recoveryCode, FIREBASE_USER_ACTION_TIMEOUT_MS);
   }
 
   const updated: LaunchOfferAssignment = {
@@ -647,6 +679,36 @@ export async function markLaunchOfferGiftClaimed(): Promise<LaunchOfferAssignmen
     status: 'assigned',
     claimedGift: true,
     recoveryCode,
+    recoverySyncedToServer: synced,
+  };
+  writeLocalLaunchOffer(updated);
+  await writeNativeLaunchOffer(updated);
+  return updated;
+}
+
+/**
+ * Retries registering an unsynced local recovery code in Firestore `/launch_recovery/{hash}`.
+ */
+export async function ensureRecoveryCodeSyncedToServer(): Promise<LaunchOfferAssignment | null> {
+  const local = readLocalLaunchOfferSync();
+  const native = await readNativeLaunchOffer();
+  const current = local || native;
+  if (!current || !current.claimedGift || !current.recoveryCode) {
+    return current;
+  }
+  if (current.recoverySyncedToServer) {
+    return current;
+  }
+  const normalized = normalizeRecoveryCode(current.recoveryCode);
+  if (!normalized) return current;
+
+  const synced = await registerRecoveryCodeOnServer(current, normalized, FIREBASE_USER_ACTION_TIMEOUT_MS);
+  if (!synced) return current;
+
+  const updated: LaunchOfferAssignment = {
+    ...current,
+    recoveryCode: normalized,
+    recoverySyncedToServer: true,
   };
   writeLocalLaunchOffer(updated);
   await writeNativeLaunchOffer(updated);
@@ -754,6 +816,7 @@ export async function recoverLaunchOfferWithCode(
           assignedAt: Date.now(),
           claimedGift: true,
           recoveryCode: newCode,
+          recoverySyncedToServer: true,
           ...(isGiftRecipient ? { isGiftRecipient: true } : {}),
           ...(giftIssuedHash ? { giftIssuedHash } : {}),
         } satisfies LaunchOfferAssignment;
@@ -1084,6 +1147,7 @@ export async function redeemGiftInviteCode(
           isGiftRecipient: true,
           redeemedGiftHash: giftHash,
           recoveryCode,
+          recoverySyncedToServer: true,
         } satisfies LaunchOfferAssignment;
       }),
       FIREBASE_USER_ACTION_TIMEOUT_MS
@@ -1141,16 +1205,38 @@ export function getSavedLaunchGiftIssuedCodeSync(): string | null {
  * - Resilient on Iran networks without VPN: bounded by a 4.5s timeout and never blocks or throws.
  */
 export async function syncLaunchOfferAssignment(): Promise<LaunchOfferSyncResult> {
-  // 1. Check persisted local/native assignment first so we never re-increment
+  // 1. Check persisted local/native assignment first so recovered/gifted/claimed installs stay intact
   const localCached = readLocalLaunchOfferSync();
   const nativeCached = await readNativeLaunchOffer();
-  const existing = localCached || nativeCached;
+  let existing = localCached || nativeCached;
   if (existing) {
+    if (existing.claimedGift && existing.recoveryCode && existing.recoverySyncedToServer === false) {
+      const normalized = normalizeRecoveryCode(existing.recoveryCode);
+      if (normalized) {
+        const synced = await registerRecoveryCodeOnServer(existing, normalized, FIREBASE_NETWORK_TIMEOUT_MS);
+        if (synced) {
+          existing = {
+            ...existing,
+            recoveryCode: normalized,
+            recoverySyncedToServer: true,
+          };
+        }
+      }
+    }
     writeLocalLaunchOffer(existing);
     await writeNativeLaunchOffer(existing);
     return {
       status: existing.status === 'closed' || existing.batch === 0 ? 'closed' : 'assigned',
       assignment: existing,
+    };
+  }
+
+  // 2. Strict store gate: Automatic 730-user pioneer quota is ONLY allocated for genuine
+  //    Cafe Bazaar or Myket store installations (never sideloaded APKs or Web builds).
+  if (!isOfficialStoreInstall()) {
+    return {
+      status: 'store_only',
+      assignment: null,
     };
   }
 

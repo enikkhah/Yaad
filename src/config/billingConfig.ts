@@ -1,6 +1,13 @@
+import { Capacitor } from '@capacitor/core';
+
 export type StoreTarget = 'bazaar' | 'myket' | 'none';
 export type ProPlanId = '1y' | 'lifetime';
 export type LaunchOfferBatch = 0 | 1 | 2;
+
+export const OFFICIAL_STORE_INSTALLER_PACKAGES = {
+  BAZAAR: 'com.farsitel.bazaar',
+  MYKET: 'ir.mservices.market',
+} as const;
 
 export const LAUNCH_BATCH_SIZE = 365;
 export const LAUNCH_BATCH_1_MAX = 365; // Users 1..365 -> 100% off Lifetime
@@ -69,6 +76,42 @@ export function getStoreTarget(): StoreTarget {
   if (raw === 'bazaar') return 'bazaar';
   if (raw === 'myket') return 'myket';
   return 'none';
+}
+
+/**
+ * Queries the real Android PackageManager installer package via YaadGeofenceBridge.
+ * Returns e.g. 'com.farsitel.bazaar', 'ir.mservices.market', 'com.google.android.packageinstaller', or ''.
+ */
+export function getNativeInstallerPackage(): string {
+  if (typeof window === 'undefined') return '';
+  try {
+    if (!Capacitor.isNativePlatform()) return '';
+    const bridge = (window as any).YaadGeofenceBridge;
+    if (bridge && typeof bridge.getInstallerPackageName === 'function') {
+      return String(bridge.getInstallerPackageName() || '').trim();
+    }
+  } catch {
+    // ignore
+  }
+  return '';
+}
+
+/**
+ * Returns true ONLY when running natively on Android AND installed directly via
+ * Cafe Bazaar (`com.farsitel.bazaar`) or Myket (`ir.mservices.market`), NOT sideloaded APKs or Web.
+ */
+export function isOfficialStoreInstall(store: StoreTarget = getStoreTarget()): boolean {
+  try {
+    if (!Capacitor.isNativePlatform()) return false;
+  } catch {
+    return false;
+  }
+  if (store !== 'bazaar' && store !== 'myket') return false;
+  const installer = getNativeInstallerPackage();
+  return (
+    installer === OFFICIAL_STORE_INSTALLER_PACKAGES.BAZAAR ||
+    installer === OFFICIAL_STORE_INSTALLER_PACKAGES.MYKET
+  );
 }
 
 export function getStoreDisplayName(store: StoreTarget, isFa: boolean): string {

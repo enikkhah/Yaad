@@ -4,6 +4,7 @@ import {
   getAllKnownProSkus,
   getStoreTarget,
   isBillingConfigured,
+  isOfficialStoreInstall,
   PRO_ONE_YEAR_DURATION_MS,
   PRO_SKU_IDS,
   ProPlanId,
@@ -19,6 +20,7 @@ import {
 } from './billingProvider';
 import { toPersianDigits } from './jalali';
 import {
+  ensureRecoveryCodeSyncedToServer,
   LaunchOfferAssignment,
   LaunchOfferStatus,
   markLaunchOfferGiftClaimed,
@@ -363,7 +365,9 @@ export function getFastProEntitlementSync(): ProEntitlementState {
       ? localOffer.status === 'closed' || localOffer.batch === 0
         ? 'closed'
         : 'assigned'
-      : 'pending_network',
+      : isOfficialStoreInstall()
+      ? 'pending_network'
+      : 'store_only',
     false
   );
 }
@@ -521,12 +525,16 @@ export async function activateLaunchOfferGift(
   const assignment = launchRes.assignment;
   if (!assignment || (assignment.batch !== 1 && assignment.batch !== 2) || !assignment.userNumber) {
     const state = await reconcileProEntitlement({ language, skipStoreQuery: true });
+    const isStoreOnly = launchRes.status === 'store_only';
     return {
       activated: false,
-      errorMessage:
-        language === 'fa'
-          ? 'ظرفیت هدیه ۱۰۰٪ رایگان دسته‌های ۳۶۵ نفری تکمیل شده یا ارتباط با سرور برقرار نشد.'
-          : 'The 365-user free launch batch is not available for this installation.',
+      errorMessage: isStoreOnly
+        ? language === 'fa'
+          ? 'سهمیه خودکار پیشتاز فقط هنگام نصب مستقیم از کافه‌بازار یا مایکت فعال می‌شود. اگر کد هدیه یا کد بازیابی دارید از بخش پایین استفاده کنید.'
+          : 'Automatic Pioneer quota is only assigned for installations from Cafe Bazaar or Myket. Use a gift or recovery code below.'
+        : language === 'fa'
+        ? 'ظرفیت هدیه ۱۰۰٪ رایگان دسته‌های ۳۶۵ نفری تکمیل شده یا ارتباط با سرور برقرار نشد.'
+        : 'The 365-user free launch batch is not available for this installation.',
       state,
     };
   }
@@ -546,6 +554,17 @@ export async function activateLaunchOfferGift(
   return {
     activated: Boolean(giftEnt && state.hasPaidPro),
     recoveryCode: claimedAssignment.recoveryCode,
+    state,
+  };
+}
+
+export async function syncPendingLaunchRecoveryCode(
+  language: 'fa' | 'en' = 'fa'
+): Promise<{ synced: boolean; state: ProEntitlementState }> {
+  const updated = await ensureRecoveryCodeSyncedToServer();
+  const state = await reconcileProEntitlement({ language, skipStoreQuery: true });
+  return {
+    synced: Boolean(updated?.recoverySyncedToServer),
     state,
   };
 }

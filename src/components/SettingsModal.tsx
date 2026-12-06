@@ -696,7 +696,7 @@ Myket: https://myket.ir/app/com.yaad.reminder`;
                           : 'Gifted YAAD Pro (Active)'
                         : proEntitlement.isPioneer && proEntitlement.hasPaidPro
                         ? isFa
-                          ? `پیشتاز یاد (#${toPersianDigits(proEntitlement.launchOffer?.userNumber || 1)}) • فعال`
+                          ? `شما نفر ${toPersianDigits(proEntitlement.launchOffer?.userNumber || 1)} لیست پیشتاز هستید • فعال`
                           : `YAAD Pioneer (#${proEntitlement.launchOffer?.userNumber || 1}) • Active`
                         : proEntitlement.hasPaidPro
                         ? isFa
@@ -828,11 +828,11 @@ Myket: https://myket.ir/app/com.yaad.reminder`;
 
                     <p className="text-[11px] text-stone-300 leading-relaxed">
                       {isFa
-                        ? `به عنوان نفر #${toPersianDigits(
+                        ? `شما نفر ${toPersianDigits(
                             proEntitlement.launchOffer?.userNumber || 1
-                          )} از ${
+                          )} لیست پیشتاز هستید (${
                             isBatch1 ? '۳۶۵ نفر اول' : '۳۶۵ نفر دوم'
-                          }، می‌توانید دقیقاً به یک دوست اکانت مشابه (${
+                          }) و می‌توانید دقیقاً به یک دوست اکانت مشابه (${
                             isBatch1 ? 'پرو مادام‌العمر رایگان' : 'پرو یک‌ساله رایگان'
                           } + آپدیت‌های بعدی رایگان) هدیه دهید. کد/لینک هدیه یک‌بارمصرف است و گیرنده امکان انتقال مجدد آن را ندارد.`
                         : `As pioneer #${

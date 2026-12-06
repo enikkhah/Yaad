@@ -32,6 +32,7 @@ import {
   recoverLaunchOfferGiftByCode,
   redeemFriendGiftCode,
   restoreProPurchases,
+  syncPendingLaunchRecoveryCode,
 } from '../utils/proEntitlement';
 import { toPersianDigits } from '../utils/jalali';
 
@@ -63,6 +64,7 @@ export const ProPaywallModal: React.FC<ProPaywallModalProps> = ({
   const [isRestoring, setIsRestoring] = useState(false);
   const [isRecoveringGift, setIsRecoveringGift] = useState(false);
   const [isRedeemingFriendGift, setIsRedeemingFriendGift] = useState(false);
+  const [isSyncingRecoveryCode, setIsSyncingRecoveryCode] = useState(false);
   const [recoveryInput, setRecoveryInput] = useState('');
   const [friendGiftInput, setFriendGiftInput] = useState('');
   const [copiedCode, setCopiedCode] = useState(false);
@@ -125,6 +127,28 @@ export const ProPaywallModal: React.FC<ProPaywallModalProps> = ({
     }
   };
 
+  const handleRetrySyncRecoveryCode = async () => {
+    if (isSyncingRecoveryCode) return;
+    setIsSyncingRecoveryCode(true);
+    setFeedback(null);
+    try {
+      const res = await syncPendingLaunchRecoveryCode(language);
+      onEntitlementUpdated(res.state);
+      setFeedback({
+        type: res.synced ? 'success' : 'error',
+        text: res.synced
+          ? isFa
+            ? 'کد بازیابی شما با موفقیت روی سرور ثبت شد و اکنون برای نصب مجدد آماده است.'
+            : 'Recovery code synced to server and ready for future reinstalls.'
+          : isFa
+          ? 'ثبت کد بازیابی روی سرور هنوز انجام نشد. اتصال اینترنت را بررسی کرده و دوباره تلاش کنید.'
+          : 'Could not sync recovery code yet. Check your internet connection and retry.',
+      });
+    } finally {
+      setIsSyncingRecoveryCode(false);
+    }
+  };
+
   const handleClaimLaunchGift = async () => {
     if (isClaimingGift || busySku || isRestoring || isRecoveringGift || isRedeemingFriendGift) return;
     setIsClaimingGift(true);
@@ -138,10 +162,10 @@ export const ProPaywallModal: React.FC<ProPaywallModalProps> = ({
           text:
             launchBatch === 1
               ? isFa
-                ? `تبریک! سهمیه پیشتاز دسته اول (نفر #${toPersianDigits(launchUserNumber || 1)} از ۳۶۵ نفر اول) برای شما فعال شد: پرو مادام‌العمر رایگان + آپدیت‌های بعدی رایگان + امکان ۱ هدیه اکانت مشابه به یک دوست از بخش تنظیمات.`
+                ? `تبریک! شما نفر ${toPersianDigits(launchUserNumber || 1)} لیست پیشتاز هستید (دسته اول ۳۶۵ نفری): پرو مادام‌العمر رایگان + آپدیت‌های بعدی رایگان + امکان ۱ هدیه اکانت مشابه به یک دوست از بخش تنظیمات.`
                 : `Congratulations! Pioneer Batch 1 (#${launchUserNumber || 1} of 365) is active: Free Lifetime Pro + free future updates + 1 similar gift invite for a friend in Settings.`
               : isFa
-              ? `تبریک! سهمیه پیشتاز دسته دوم (نفر #${toPersianDigits(launchUserNumber || 366)} از ۳۶۵ نفر دوم) برای شما فعال شد: پرو یک‌ساله رایگان + آپدیت‌های بعدی رایگان + امکان ۱ هدیه اکانت مشابه به یک دوست از بخش تنظیمات.`
+              ? `تبریک! شما نفر ${toPersianDigits(launchUserNumber || 366)} لیست پیشتاز هستید (دسته دوم ۳۶۵ نفری): پرو یک‌ساله رایگان + آپدیت‌های بعدی رایگان + امکان ۱ هدیه اکانت مشابه به یک دوست از بخش تنظیمات.`
               : `Congratulations! Pioneer Batch 2 (#${launchUserNumber || 366}) is active: Free 1-Year Pro + free future updates + 1 similar gift invite for a friend in Settings.`,
         });
       } else {
@@ -491,10 +515,10 @@ export const ProPaywallModal: React.FC<ProPaywallModalProps> = ({
                               : `Friend Gift Pro (${launchBatch === 1 ? 'Lifetime' : '1-Year'} Free)`
                             : launchBatch === 1
                             ? isFa
-                              ? `سهمیه پیشتاز • دسته اول ۳۶۵ نفری (نفر #${toPersianDigits(launchUserNumber)})`
+                              ? `شما نفر ${toPersianDigits(launchUserNumber)} لیست پیشتاز هستید (دسته اول ۳۶۵ نفری)`
                               : `Pioneer Batch 1 (User #${launchUserNumber} of ${LAUNCH_BATCH_1_MAX})`
                             : isFa
-                            ? `سهمیه پیشتاز • دسته دوم ۳۶۵ نفری (نفر #${toPersianDigits(launchUserNumber)})`
+                            ? `شما نفر ${toPersianDigits(launchUserNumber)} لیست پیشتاز هستید (دسته دوم ۳۶۵ نفری)`
                             : `Pioneer Batch 2 (User #${launchUserNumber} of ${LAUNCH_BATCH_2_MAX})`}
                         </p>
                         <p className="text-[11px] text-stone-200 leading-relaxed mt-0.5">
@@ -580,10 +604,46 @@ export const ProPaywallModal: React.FC<ProPaywallModalProps> = ({
                             : 'این کد فقط برای بازیابی اشتراک خودتان هنگام حذف برنامه یا تعویض گوشی است (در بک‌آپ JSON نیز ذخیره می‌شود).'
                           : 'Keep this code to restore your own Pro account if you reinstall or change phones (also stored in JSON backups).'}
                       </p>
+                      {entitlement.launchOffer?.recoverySyncedToServer === false && (
+                        <div className="p-2.5 rounded-lg bg-rose-500/15 border border-rose-400/40 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                          <span className="text-[11px] text-rose-200 font-bold leading-snug">
+                            {isFa
+                              ? 'هشدار: این کد هنوز روی سرور ثبت نشده است (احتمالاً به‌خاطر قطعی اینترنت). پیش از حذف اپ حتماً ثبت روی سرور را بزنید.'
+                              : 'Warning: This code is not synced to the server yet. Sync before uninstalling.'}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={isSyncingRecoveryCode}
+                            onClick={handleRetrySyncRecoveryCode}
+                            className="shrink-0 px-3 py-1.5 rounded-lg bg-rose-500 hover:bg-rose-400 text-stone-950 font-black text-[11px] transition-colors cursor-pointer disabled:opacity-60"
+                          >
+                            {isSyncingRecoveryCode
+                              ? isFa
+                                ? 'در حال ثبت...'
+                                : 'Syncing...'
+                              : isFa
+                              ? 'ثبت روی سرور'
+                              : 'Sync Now'}
+                          </button>
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
               )}
+
+              {!hasEligibleLaunchGift &&
+                !entitlement.hasPaidPro &&
+                entitlement.launchOfferStatus === 'store_only' && (
+                  <div className="p-3 rounded-2xl bg-stone-950/80 border border-stone-800 flex items-start gap-2.5">
+                    <Store className="w-4 h-4 text-sky-400 shrink-0 mt-0.5" />
+                    <p className="text-[11px] text-stone-300 leading-relaxed">
+                      {isFa
+                        ? 'سهمیه خودکار پیشتاز فقط در نصب مستقیم از کافه‌بازار یا مایکت فعال می‌شود. اگر کد هدیه دوستی یا کد بازیابی شخصی دارید، از کادرهای پایین همین صفحه وارد کنید.'
+                        : 'Automatic pioneer quota is only allocated for installs from Cafe Bazaar or Myket. If you have a gift or recovery code, enter it below.'}
+                    </p>
+                  </div>
+                )}
 
               {entitlement.trial.clockTampered && !entitlement.hasPaidPro && (
                 <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-[11px] text-rose-200 leading-relaxed">
